@@ -198,19 +198,24 @@ public final class TambouiUi implements JclawUi {
             stop();
             return dev.tamboui.toolkit.event.EventResult.HANDLED;
         }
+        if (mode != Mode.IDLE) {
+            log("key in " + mode + ": code=" + key.code() + " cp=" + key.codePoint());
+        }
         switch (mode) {
             case REACTION -> {
                 if (key.isCharIgnoreCase('y')) submit(Reaction.THUMBS_UP);
                 else if (key.isCharIgnoreCase('n')) submit(Reaction.THUMBS_DOWN);
+                else if (isEnter(key)) submit(Reaction.THUMBS_UP);   // Enter = approve
                 return dev.tamboui.toolkit.event.EventResult.HANDLED;
             }
             case TEXT -> {
-                if (key.isKey(KeyCode.ENTER)) {
+                if (isEnter(key)) {
+                    log("submit TEXT: \"" + inputBuffer + "\"");
                     submit(inputBuffer);
-                } else if (key.isKey(KeyCode.BACKSPACE)) {
+                } else if (isBackspace(key)) {
                     if (!inputBuffer.isEmpty()) inputBuffer = inputBuffer.substring(0, inputBuffer.length() - 1);
                     nudge();
-                } else if (key.code() == KeyCode.CHAR) {
+                } else if (isPrintable(key)) {
                     inputBuffer += key.character();
                     nudge();
                 }
@@ -224,6 +229,20 @@ public final class TambouiUi implements JclawUi {
                 return dev.tamboui.toolkit.event.EventResult.UNHANDLED;
             }
         }
+    }
+
+    // Enter and Backspace arrive as KeyCode on some terminals and as control chars (CR/LF, DEL)
+    // on others — accept both so submit always works.
+    private static boolean isEnter(KeyEvent key) {
+        return key.isKey(KeyCode.ENTER) || key.codePoint() == 13 || key.codePoint() == 10;
+    }
+
+    private static boolean isBackspace(KeyEvent key) {
+        return key.isKey(KeyCode.BACKSPACE) || key.codePoint() == 127 || key.codePoint() == 8;
+    }
+
+    private static boolean isPrintable(KeyEvent key) {
+        return key.code() == KeyCode.CHAR && key.codePoint() >= 32;
     }
 
     private void submit(Object value) {
