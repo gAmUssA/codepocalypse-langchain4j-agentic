@@ -1,0 +1,186 @@
+package io.gamov.jclaw.round4;
+
+import dev.langchain4j.agentic.AgenticServices;
+import dev.langchain4j.agentic.UntypedAgent;
+import dev.langchain4j.agentic.observability.AgentMonitor;
+import dev.langchain4j.agentic.observability.AgentResponse;
+import dev.langchain4j.agentic.observability.AgentListener;
+import dev.langchain4j.agentic.observability.HtmlReportGenerator;
+import io.gamov.jclaw.config.Models;
+import io.gamov.jclaw.domain.CriticResult;
+import io.gamov.jclaw.domain.DeclineDeployment;
+import io.gamov.jclaw.domain.DeclineRequest;
+import io.gamov.jclaw.tools.McpBackends;
+import io.gamov.jclaw.tools.PriorExcuseMemory;
+import io.gamov.jclaw.tools.ReadTools;
+import io.gamov.jclaw.tools.SqlitePriorExcuseMemory;
+import io.gamov.jclaw.tools.TuiTraceListener;
+import io.gamov.jclaw.tools.UserTools;
+import io.gamov.jclaw.tools.WriteTools;
+import io.gamov.jclaw.tui.JclawUi;
+import io.gamov.jclaw.tui.UiFactory;
+
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * Round 4 — THE HEADLINE (demo-spec §8, 25:00–37:00).
+ *
+ * <p>The four-phase pipeline identify → deploy → verify → refine, driven by a typed
+ * {@link CriticResult}{@code <DeclineDeployment>}. Each phase gets its own model
+ * (Anthropic + OpenAI mix) and its own slice of tools — crucially, {@code deployDecline}
+ * has NO user-facing tools (silent commit), so it's {@code verifyDecline} that pings the
+ * user 👍/👎. The verify/refine loop exits when the typed verdict says {@code successful}.
+ *
+ * <p>Control flow (spec §4 edges) realized as {@code sequence(identify, deploy, loop)}
+ * where {@code loop(verify, refine)} exits on {@code criticResult.successful()}:
+ * <pre>
+ *   verify  → finish  when successful (emit criticResult.input(), a typed DeclineDeployment)
+ *   verify  → refine  when !successful (feedback bridged into scope)
+ *   refine  → verify
+ * </pre>
+ *
+ * <p>LC4J observability is a first-class part of the reveal: a {@link TuiTraceListener}
+ * drives the TRACE pane live, and an {@link AgentMonitor} + {@link HtmlReportGenerator}
+ * write an HTML invocation tree at the end.
+ */
+public final class Round4App {
+
+    private static final String MEMORY = System.getenv().getOrDefault("JCLAW_MEMORY", "mocks/memory.sqlite");
+
+    public static void main(String[] args) throws Exception {
+        JclawUi ui = UiFactory.create("j-claw · LangChain4j Agentic · Round 4");
+        ui.start();
+
+        McpBackends mcp = new McpBackends();
+        PriorExcuseMemory memory = new SqlitePriorExcuseMemory(Path.of(MEMORY));
+
+        // ToolSets (§5). Constructor params (telegram id, MCP handle, memory) are DI — hidden from the LLM.
+        UserTools userTools = new UserTools(ui, "@viktor");
+        ReadTools readTools = new ReadTools(mcp, memory);
+        WriteTools writeTools = new WriteTools(mcp);
+
+        // Per-phase model labels for the trace pane.
+        Map<String, String> modelLabels = Map.of(
+                "identifyDecline", "gpt-4o-mini",
+                "deployDecline", "claude-sonnet-4-5",
+                "verifyDecline", "o3",
+                "refineDecline", "claude-sonnet-4-5");
+
+        AgentMonitor monitor = new AgentMonitor();
+        TuiTraceListener trace = new TuiTraceListener(ui, name -> modelLabels.getOrDefault(name, ""));
+
+        // Phase 1 — identify: cheap model, user + read tools.
+        var identifier = AgenticServices.agentBuilder(DeclineIdentifier.class)
+                .chatModel(Models.identify())
+                .tools(userTools, readTools)
+                .maxSequentialToolsInvocations(10)
+                .name("identifyDecline")
+                .outputKey("declineRequest")
+                .build();
+
+        // Phase 2 — deploy: mid-tier model, read + write tools, NO user tools (silent commit).
+        var deployer = AgenticServices.agentBuilder(DeclineDeployer.class)
+                .chatModel(Models.deploy())
+                .tools(readTools, writeTools)
+                .maxSequentialToolsInvocations(10)
+                .name("deployDecline")
+                .outputKey("deployment")
+                .build();
+
+        // Phase 3 — verify: reasoning model, user + read tools (pings the user 👍/👎).
+        var verifier = AgenticServices.agentBuilder(DeclineVerifier.class)
+                .chatModel(Models.verify())
+                .tools(userTools, readTools)
+                .maxSequentialToolsInvocations(10)
+                .name("verifyDecline")
+                .outputKey("criticResult")
+                .build();
+
+        // Phase 4 — refine: mid-tier model, read + write tools.
+        var refiner = AgenticServices.agentBuilder(DeclineRefiner.class)
+                .chatModel(Models.refine())
+                .tools(readTools, writeTools)
+                .maxSequentialToolsInvocations(10)
+                .name("refineDecline")
+                .outputKey("deployment")
+                .build();
+
+        // Bridges the typed critic feedback into the scope so the refiner can read @V("feedback").
+        // Also captures the DeclineRequest so we can deliver to the right event after approval.
+        AtomicReference<DeclineRequest> request = new AtomicReference<>();
+        AgentListener feedbackBridge = new AgentListener() {
+            @Override
+            public void afterAgentInvocation(AgentResponse response) {
+                if ("identifyDecline".equals(response.agentName())
+                        && response.output() instanceof DeclineRequest dr) {
+                    request.set(dr);
+                }
+                if ("verifyDecline".equals(response.agentName())
+                        && response.output() instanceof CriticResult<?> cr) {
+                    response.agenticScope().writeState("feedback",
+                            cr.feedback() == null ? "Pick a fresher, more believable flavor." : cr.feedback());
+                }
+            }
+            @Override
+            public boolean inheritedBySubagents() {
+                return true;
+            }
+        };
+
+        // verify → refine loop, exits on the TYPED verdict (spec §4).
+        UntypedAgent verifyRefineLoop = AgenticServices.loopBuilder()
+                .subAgents(verifier, refiner)
+                .maxIterations(3)
+                .exitCondition(scope ->
+                        scope.readState("criticResult", CriticResult.<DeclineDeployment>pending()).successful())
+                .build();
+
+        // The full system: identify → deploy → (verify/refine loop). Output is the TYPED deployment.
+        // NOTE on the typed payload: CriticResult<T> routes on its scalar fields
+        // (successful/feedback/tier), which deserialize cleanly. Its generic `input` field,
+        // however, comes back as a Map (the type parameter is erased during structured-output
+        // parsing), so we emit the scope's concrete `deployment` — a real DeclineDeployment
+        // produced by the deployer/refiner — as the system output.
+        UntypedAgent jclaw = AgenticServices.sequenceBuilder()
+                .subAgents(identifier, deployer, verifyRefineLoop)
+                .outputKey("deployment")
+                .output(scope -> scope.readState("deployment"))
+                .listener(trace)
+                .listener(monitor)
+                .listener(feedbackBridge)
+                .build();
+
+        try {
+            String ask = ui.askUser("What should j-claw do?");
+            if (ask == null || ask.isBlank()) {
+                ask = "Decline the JNation 2026 speaker dinner from Roberto Cortez.";
+            }
+            ui.chat("you", ask);
+
+            DeclineDeployment decision = (DeclineDeployment) jclaw.invoke(Map.of("request", ask));
+
+            ui.chat("j-claw", "Approved decline — flavor " + decision.flavor()
+                    + ", backed by calendar event " + decision.fakeCalendarEventId());
+            ui.chat("j-claw", "Message to organizer: " + decision.messageToOrganizer());
+            ui.chat("j-claw", "Hallway script: " + decision.hallwayScript());
+
+            // Deliver it (real consequence, after the human 👍). The verifier had no write tools.
+            DeclineRequest dr = request.get();
+            String declineEventId = dr != null ? dr.eventId() : "jnation-2026-dinner";
+            String receipt = writeTools.sendDeclineToOrganizer(declineEventId, decision.messageToOrganizer());
+            ui.chat("j-claw", "Delivered: " + receipt);
+
+            // LC4J observability reveal: write the invocation tree + timings + token usage.
+            Path report = Path.of("round4-run.html");
+            HtmlReportGenerator.generateReport(monitor, jclaw, report);
+            ui.traceNote("invocation report → " + report.toAbsolutePath());
+        } finally {
+            ui.close();
+            mcp.close();
+        }
+    }
+
+    private Round4App() {}
+}

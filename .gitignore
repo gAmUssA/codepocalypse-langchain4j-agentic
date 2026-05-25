@@ -1,0 +1,12 @@
+.gradle/
+build/
+**/build/
+!gradle/wrapper/gradle-wrapper.jar
+*.class
+.DS_Store
+.idea/
+*.iml
+out/
+# Generated at runtime
+*.html
+mocks/memory.sqlite

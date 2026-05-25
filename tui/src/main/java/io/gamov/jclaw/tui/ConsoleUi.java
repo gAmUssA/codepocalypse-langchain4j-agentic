@@ -1,0 +1,128 @@
+package io.gamov.jclaw.tui;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicLong;
+
+/**
+ * A plain-terminal {@link JclawUi}: CHAT / TRACE / PROMPT rendered as prefixed,
+ * ANSI-colored lines on a single scrolling stream. Always works (no TTY required,
+ * survives piped stdin), so it is the headless and fallback implementation.
+ *
+ * <p>The three logical panes map to glyph prefixes:
+ * <pre>
+ *   💬  CHAT      ▸/└  TRACE      &gt;  PROMPT
+ * </pre>
+ */
+public final class ConsoleUi implements JclawUi {
+
+    private static final String RESET = "[0m";
+    private static final String YELLOW = "[33m";   // LC4J brand color (§7)
+    private static final String DIM = "[2m";
+    private static final String CYAN = "[36m";
+    private static final String GREEN = "[32m";
+    private static final String RED = "[31m";
+
+    private final String title;
+    private final Object lock = new Object();
+    private final AtomicLong startNanos = new AtomicLong();
+    private final BufferedReader in =
+            new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
+
+    public ConsoleUi(String title) {
+        this.title = title;
+    }
+
+    @Override
+    public void start() {
+        synchronized (lock) {
+            System.out.println(YELLOW + "┌─ " + title + " " + "─".repeat(Math.max(0, 50 - title.length()))
+                    + RESET);
+            System.out.println(DIM + "  CHAT · TRACE · PROMPT   (press y=👍 / n=👎 when asked)" + RESET);
+        }
+    }
+
+    @Override
+    public void chat(String role, String text) {
+        line("💬 " + CYAN + role + RESET + ": " + text);
+    }
+
+    @Override
+    public void pingPrivate(String text) {
+        line("🔒 " + DIM + "(private) " + text + RESET);
+    }
+
+    @Override
+    public void traceSubtaskStart(String subtask, String model) {
+        startNanos.set(System.nanoTime());
+        line("▸ " + YELLOW + pad(subtask, 18) + RESET + DIM + " " + model + "   ⟳" + RESET);
+    }
+
+    @Override
+    public void traceSubtaskEnd(String subtask, double seconds, boolean ok) {
+        String mark = ok ? GREEN + "✓" : RED + "✗";
+        line("  " + pad(subtask, 18) + DIM + String.format(" %4.1fs ", seconds) + RESET + mark + RESET);
+    }
+
+    @Override
+    public void traceTool(String toolName, String summary) {
+        line("    └ " + toolName + DIM + " → " + summary + RESET);
+    }
+
+    @Override
+    public void traceNote(String text) {
+        line("  " + DIM + text + RESET);
+    }
+
+    @Override
+    public String askUser(String prompt) {
+        synchronized (lock) {
+            System.out.print("> " + prompt + " ");
+            System.out.flush();
+            try {
+                String response = in.readLine();
+                return response == null ? "" : response.trim();
+            } catch (Exception e) {
+                return "";
+            }
+        }
+    }
+
+    @Override
+    public Reaction awaitReaction(String prompt) {
+        synchronized (lock) {
+            while (true) {
+                System.out.print("> " + prompt + " [y=👍 / n=👎] ");
+                System.out.flush();
+                try {
+                    String response = in.readLine();
+                    if (response == null) return Reaction.THUMBS_DOWN; // EOF → decline
+                    response = response.trim().toLowerCase();
+                    if (response.startsWith("y")) return Reaction.THUMBS_UP;
+                    if (response.startsWith("n")) return Reaction.THUMBS_DOWN;
+                } catch (Exception e) {
+                    return Reaction.THUMBS_DOWN;
+                }
+            }
+        }
+    }
+
+    @Override
+    public void close() {
+        synchronized (lock) {
+            System.out.println(YELLOW + "└" + "─".repeat(52) + RESET);
+        }
+    }
+
+    private void line(String s) {
+        synchronized (lock) {
+            System.out.println(s);
+        }
+    }
+
+    private static String pad(String s, int width) {
+        if (s.length() >= width) return s;
+        return s + " ".repeat(width - s.length());
+    }
+}
