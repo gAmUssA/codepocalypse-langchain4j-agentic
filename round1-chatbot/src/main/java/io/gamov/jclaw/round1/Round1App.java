@@ -35,7 +35,12 @@ public final class Round1App {
             String line;
             while (!(line = ui.askUser("you:")).isBlank()) {
                 ui.chat("you", line);
-                ui.chat("j-claw", jclaw.chat(line));
+                ui.thinking(true);
+                try {
+                    ui.chat("j-claw", jclaw.chat(line));
+                } finally {
+                    ui.thinking(false);
+                }
             }
             ui.stop();
         });

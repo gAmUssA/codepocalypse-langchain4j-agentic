@@ -111,6 +111,11 @@ public final class ConsoleUi implements JclawUi {
     }
 
     @Override
+    public void thinking(boolean on) {
+        // No-op: the streaming TRACE lines already convey progress on the console.
+    }
+
+    @Override
     public void stop() {
         // Nothing to tear down — run() returns when the agent task completes.
     }

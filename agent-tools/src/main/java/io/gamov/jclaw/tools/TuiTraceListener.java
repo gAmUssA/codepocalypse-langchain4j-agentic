@@ -38,6 +38,7 @@ public final class TuiTraceListener implements AgentListener {
     @Override
     public void beforeAgentInvocation(AgentRequest request) {
         startNanos.put(request.agentName(), System.nanoTime());
+        ui.thinking(true);
         ui.traceSubtaskStart(request.agentName(), modelLabel.apply(request.agentName()));
     }
 
@@ -46,6 +47,12 @@ public final class TuiTraceListener implements AgentListener {
         Long start = startNanos.remove(response.agentName());
         double seconds = start == null ? 0.0 : (System.nanoTime() - start) / 1_000_000_000.0;
         ui.traceSubtaskEnd(response.agentName(), seconds, true);
+        ui.thinking(false);
+    }
+
+    @Override
+    public void onAgentInvocationError(dev.langchain4j.agentic.observability.AgentInvocationError error) {
+        ui.thinking(false);
     }
 
     @Override

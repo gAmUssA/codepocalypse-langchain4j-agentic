@@ -51,6 +51,13 @@ public interface JclawUi extends AutoCloseable {
     /** Block until the user presses y (👍) or n (👎) (UserTools.awaitReaction). */
     Reaction awaitReaction(String prompt);
 
+    /**
+     * Mark the agent as busy ({@code on=true}) or done ({@code on=false}). Calls nest
+     * (one {@code false} per {@code true}); while the count is positive the UI shows a
+     * spinner with a rotating "thinking" verb. No-op for the console.
+     */
+    void thinking(boolean on);
+
     /** Request the UI to exit (so {@link #run} returns). */
     void stop();
 

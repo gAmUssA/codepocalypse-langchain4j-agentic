@@ -58,6 +58,18 @@ public final class TambouiUi implements JclawUi {
     private volatile String promptText = "type to chat with j-claw — q to quit";
     private volatile String inputBuffer = "";
 
+    // "Thinking" indicator: spinner + a rotating, faintly ridiculous verb.
+    private static final String[] SPINNER = {"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"};
+    private static final String[] VERBS = {
+            "Finagling", "Conjuring", "Scheming", "Marinating", "Percolating", "Noodling",
+            "Concocting", "Confabulating", "Bamboozling", "Manifesting", "Plotting", "Wrangling",
+            "Stalling", "Ghosting the dinner", "Excusing", "Vibing", "Ruminating", "Wriggling free"};
+    private final java.util.concurrent.atomic.AtomicInteger busyDepth =
+            new java.util.concurrent.atomic.AtomicInteger();
+    private volatile String currentSubtask = "";
+    private volatile String busyVerb = VERBS[0];
+    private volatile long frame = 0;
+
     public TambouiUi(String title) {
         this.title = title;
     }
@@ -69,7 +81,7 @@ public final class TambouiUi implements JclawUi {
             runner = ToolkitRunner.create();
             log("ToolkitRunner created");
             runner.eventRouter().addGlobalHandler(this::onEvent);
-            runner.scheduleRepeating(this::nudge, Duration.ofMillis(120));
+            runner.scheduleRepeating(this::tick, Duration.ofMillis(120));
 
             Thread worker = new Thread(() -> {
                 try {
@@ -114,6 +126,7 @@ public final class TambouiUi implements JclawUi {
 
     @Override
     public void traceSubtaskStart(String subtask, String model) {
+        currentSubtask = subtask;
         traceLines.add("▸ " + pad(subtask, 16) + " " + model + "   ⟳");
         nudge();
     }
@@ -162,11 +175,35 @@ public final class TambouiUi implements JclawUi {
     }
 
     @Override
+    public void thinking(boolean on) {
+        if (on) {
+            if (busyDepth.getAndIncrement() == 0) {
+                busyVerb = VERBS[(int) (System.nanoTime() % VERBS.length)];
+            }
+        } else {
+            if (busyDepth.decrementAndGet() <= 0) {
+                busyDepth.set(0);
+                currentSubtask = "";
+            }
+        }
+        nudge();
+    }
+
+    @Override
     public void stop() {
         ToolkitRunner r = runner;
         if (r != null && r.isRunning()) {
             r.quit();
         }
+    }
+
+    /** Heartbeat: advance the spinner, occasionally rotate the verb, request a repaint. */
+    private void tick() {
+        frame++;
+        if (busyDepth.get() > 0 && frame % 7 == 0) {
+            busyVerb = VERBS[(int) ((frame / 7) % VERBS.length)];
+        }
+        nudge();
     }
 
     // --- rendering ---
@@ -184,6 +221,14 @@ public final class TambouiUi implements JclawUi {
     private String promptDisplay() {
         if (mode == Mode.TEXT) {
             return "> " + promptText + "  " + inputBuffer + "▌";
+        }
+        if (mode == Mode.REACTION) {
+            return "> " + promptText;
+        }
+        if (busyDepth.get() > 0) {
+            String spin = SPINNER[(int) (frame % SPINNER.length)];
+            String where = currentSubtask.isEmpty() ? "" : "  (" + currentSubtask + ")";
+            return spin + " " + busyVerb + "…" + where;
         }
         return "> " + promptText;
     }
