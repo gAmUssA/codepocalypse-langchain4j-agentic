@@ -19,3 +19,6 @@ tasks.named<JavaExec>("run") {
     workingDir = rootProject.projectDir
     standardInput = System.`in`
 }
+
+// Silence SLF4J "no providers" noise (and keep stray logs off the TUI screen).
+dependencies { runtimeOnly("org.slf4j:slf4j-nop:${providers.gradleProperty("slf4jVersion").get()}") }

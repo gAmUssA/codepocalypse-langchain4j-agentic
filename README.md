@@ -33,12 +33,20 @@ core **1.15.0**, agentic/mcp **1.15.0-beta25**.
 # 2. Seed the shared memory.sqlite with the three prior declines (§6)
 ./gradlew :agent-tools:seedMemory
 
-# 3. Run a round (run from a REAL terminal so the TUI gets a TTY)
-./gradlew :round4-pipeline:run     # the headline pipeline
-./gradlew :round1-chatbot:run      # bare chatbot
-./gradlew :round2-tools-mcp:run    # tools + MCP, no memory
-./gradlew :round3-memory:run       # + memory
+# 3a. Run the TamboUI three-pane shell — use the launcher (NOT ./gradlew run; see below)
+scripts/run.sh 4                   # headline pipeline in the TUI
+scripts/run.sh 1                   # bare chatbot, etc.
+
+# 3b. Or the plain console UI via Gradle (good for piping / quick checks)
+./gradlew :round4-pipeline:run
+JCLAW_UI=console scripts/run.sh 4
 ```
+
+> **Why `scripts/run.sh` and not `./gradlew :roundN:run` for the TUI?** TamboUI needs a real
+> terminal. The Gradle daemon has no TTY, so under `./gradlew run` JLine falls back to a
+> "dumb terminal" and you get a **blank screen**. `scripts/run.sh` builds the install dist and
+> execs the binary directly in your terminal (a real TTY). `./gradlew run` still works fine —
+> it just uses the **console UI** (the default unless `JCLAW_UI=tamboui`).
 
 The `run` tasks execute from the repo root and forward stdin, so `mocks/memory.sqlite`
 and the mock jar resolve by relative path and the keyboard `y`/`n` reactions work.
