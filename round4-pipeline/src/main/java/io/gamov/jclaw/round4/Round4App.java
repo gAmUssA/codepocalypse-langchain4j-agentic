@@ -157,25 +157,30 @@ public final class Round4App {
                 if (ask == null || ask.isBlank()) {
                     ask = "Decline the JNation 2026 speaker dinner from Roberto Cortez.";
                 }
-                ui.chat("you", ask);
+                while (ask != null && !ask.isBlank()) {
+                    ui.chat("you", ask);
 
-                DeclineDeployment decision = (DeclineDeployment) jclaw.invoke(Map.of("request", ask));
+                    DeclineDeployment decision = (DeclineDeployment) jclaw.invoke(Map.of("request", ask));
 
-                ui.chat("j-claw", "Approved decline — flavor " + decision.flavor()
-                        + ", backed by calendar event " + decision.fakeCalendarEventId());
-                ui.chat("j-claw", "Message to organizer: " + decision.messageToOrganizer());
-                ui.chat("j-claw", "Hallway script: " + decision.hallwayScript());
+                    ui.chat("j-claw", "Approved decline — flavor " + decision.flavor()
+                            + ", backed by calendar event " + decision.fakeCalendarEventId());
+                    ui.chat("j-claw", "Message to organizer: " + decision.messageToOrganizer());
+                    ui.chat("j-claw", "Hallway script: " + decision.hallwayScript());
 
-                // Deliver it (real consequence, after the human 👍). The verifier had no write tools.
-                DeclineRequest dr = request.get();
-                String declineEventId = dr != null ? dr.eventId() : "jnation-2026-dinner";
-                String receipt = writeTools.sendDeclineToOrganizer(declineEventId, decision.messageToOrganizer());
-                ui.chat("j-claw", "Delivered: " + receipt);
+                    // Deliver it (real consequence, after the human 👍). The verifier had no write tools.
+                    DeclineRequest dr = request.get();
+                    String declineEventId = dr != null ? dr.eventId() : "jnation-2026-dinner";
+                    String receipt = writeTools.sendDeclineToOrganizer(declineEventId, decision.messageToOrganizer());
+                    ui.chat("j-claw", "Delivered: " + receipt);
 
-                // LC4J observability reveal: write the invocation tree + timings + token usage.
-                Path report = Path.of("round4-run.html");
-                HtmlReportGenerator.generateReport(monitor, jclaw, report);
-                ui.traceNote("invocation report → " + report.toAbsolutePath());
+                    // LC4J observability reveal: write the invocation tree + timings + token usage.
+                    Path report = Path.of("round4-run.html");
+                    HtmlReportGenerator.generateReport(monitor, jclaw, report);
+                    ui.traceNote("invocation report → " + report.toAbsolutePath());
+
+                    ask = ui.askUser("Anything else? (blank to quit)");
+                }
+                ui.stop();
             });
         } finally {
             mcp.close();

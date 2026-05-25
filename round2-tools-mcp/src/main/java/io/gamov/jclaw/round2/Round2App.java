@@ -44,8 +44,12 @@ public final class Round2App {
                 if (ask == null || ask.isBlank()) {
                     ask = "Decline the JNation 2026 speaker dinner from Roberto Cortez.";
                 }
-                ui.chat("you", ask);
-                ui.chat("j-claw", agent.handle(ask));
+                while (ask != null && !ask.isBlank()) {
+                    ui.chat("you", ask);
+                    ui.chat("j-claw", agent.handle(ask));
+                    ask = ui.askUser("you: (blank to quit)");
+                }
+                ui.stop();
             });
         } finally {
             mcp.close();
