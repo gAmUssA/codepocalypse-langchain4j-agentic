@@ -17,7 +17,6 @@ import java.time.Duration;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
 
 import static dev.tamboui.toolkit.Toolkit.column;
@@ -49,8 +48,10 @@ public final class TambouiUi implements JclawUi {
 
     private final String title;
 
-    private final List<String> chatLines = new CopyOnWriteArrayList<>();
-    private final List<String> traceLines = new CopyOnWriteArrayList<>();
+    // Persistent list elements (NOT rebuilt each frame) so stickyScroll keeps following the
+    // bottom as rows are appended. Rebuilding them every render would reset the scroll to top.
+    private final dev.tamboui.toolkit.elements.ListElement<?> chatList = newLogList();
+    private final dev.tamboui.toolkit.elements.ListElement<?> traceList = newLogList();
     private final LinkedBlockingQueue<Object> answers = new LinkedBlockingQueue<>(1);
 
     private volatile ToolkitRunner runner;
@@ -116,14 +117,12 @@ public final class TambouiUi implements JclawUi {
 
     @Override
     public void chat(String role, String text) {
-        addWrapped(chatLines, role + ": " + text);
-        nudge();
+        append(chatList, role + ": " + text);
     }
 
     @Override
     public void pingPrivate(String text) {
-        addWrapped(chatLines, "🔒 (private) " + text);
-        nudge();
+        append(chatList, "🔒 (private) " + text);
     }
 
     // --- TRACE pane ---
@@ -131,26 +130,22 @@ public final class TambouiUi implements JclawUi {
     @Override
     public void traceSubtaskStart(String subtask, String model) {
         currentSubtask = subtask;
-        addWrapped(traceLines, "▸ " + pad(subtask, 16) + " " + model + "   ⟳");
-        nudge();
+        append(traceList, "▸ " + pad(subtask, 16) + " " + model + "   ⟳");
     }
 
     @Override
     public void traceSubtaskEnd(String subtask, double seconds, boolean ok) {
-        addWrapped(traceLines, "  " + pad(subtask, 16) + String.format(" %4.1fs ", seconds) + (ok ? "✓" : "✗"));
-        nudge();
+        append(traceList, "  " + pad(subtask, 16) + String.format(" %4.1fs ", seconds) + (ok ? "✓" : "✗"));
     }
 
     @Override
     public void traceTool(String toolName, String summary) {
-        addWrapped(traceLines, "    └ " + toolName + " → " + summary);
-        nudge();
+        append(traceList, "    └ " + toolName + " → " + summary);
     }
 
     @Override
     public void traceNote(String text) {
-        addWrapped(traceLines, "  " + text);
-        nudge();
+        append(traceList, "  " + text);
     }
 
     // --- PROMPT pane (the only input surface) ---
@@ -213,21 +208,21 @@ public final class TambouiUi implements JclawUi {
     // --- rendering ---
 
     private Element buildRoot() {
+        // The same persistent list instances every frame — only the PROMPT text is rebuilt.
         Column inner = column(
-                panel("CHAT", bottomList(chatLines)).rounded().fill(),
-                panel("TRACE", bottomList(traceLines)).rounded().fill(),
+                panel("CHAT", chatList).rounded().fill(),
+                panel("TRACE", traceList).rounded().fill(),
                 panel("PROMPT", text(promptDisplay())).rounded().length(3)
         ).spacing(0);
         // Yellow outer frame = LC4J brand color (§7).
         return panel(title, inner).rounded().yellow();
     }
 
-    /** A list that keeps recent history and auto-scrolls to the newest line. */
-    private static dev.tamboui.toolkit.elements.ListElement<?> bottomList(List<String> lines) {
-        List<String> rows = tail(lines, 500);
-        var el = list(rows);
+    private static dev.tamboui.toolkit.elements.ListElement<?> newLogList() {
+        var el = list();
         el.highlightSymbol("");   // no "> " marker on the newest row
-        el.stickyScroll();        // pin to the bottom and keep following new rows
+        el.stickyScroll();        // pin to the bottom and keep following appended rows
+        el.scrollbar();           // show a scrollbar when content overflows
         return el;
     }
 
@@ -323,39 +318,53 @@ public final class TambouiUi implements JclawUi {
         }
     }
 
-    /** Word-wrap {@code text} (honoring embedded newlines) to {@link #WRAP} and append each row. */
-    private static void addWrapped(List<String> target, String text) {
+    /** Append {@code text} to a log list: word-wrap it, then add the rows on the render thread. */
+    private void append(dev.tamboui.toolkit.elements.ListElement<?> el, String text) {
+        List<String> rows = wrap(text, WRAP);
+        Runnable add = () -> rows.forEach(el::add);
+        ToolkitRunner r = runner;
+        if (r != null && r.isRunning()) {
+            r.runOnRenderThread(add);
+        } else {
+            add.run();   // before the loop starts (single-threaded); safe
+        }
+        nudge();
+    }
+
+    /** Word-wrap {@code text} (honoring embedded newlines) to {@code width}, hard-breaking long words. */
+    private static List<String> wrap(String text, int width) {
+        List<String> out = new ArrayList<>();
         for (String paragraph : text.split("\n", -1)) {
             String para = paragraph.replace("\r", "").replace("\t", "  ");
             if (para.isEmpty()) {
-                target.add("");
+                out.add("");
                 continue;
             }
             StringBuilder cur = new StringBuilder();
             for (String word : para.split(" ")) {
-                // Hard-break a word that's longer than the wrap width.
-                while (word.length() > WRAP) {
+                while (word.length() > width) {
                     if (cur.length() > 0) {
-                        target.add(cur.toString());
+                        out.add(cur.toString());
                         cur.setLength(0);
                     }
-                    target.add(word.substring(0, WRAP));
-                    word = word.substring(WRAP);
+                    out.add(word.substring(0, width));
+                    word = word.substring(width);
                 }
                 if (cur.length() == 0) {
                     cur.append(word);
-                } else if (cur.length() + 1 + word.length() <= WRAP) {
+                } else if (cur.length() + 1 + word.length() <= width) {
                     cur.append(' ').append(word);
                 } else {
-                    target.add(cur.toString());
+                    out.add(cur.toString());
                     cur.setLength(0);
                     cur.append(word);
                 }
             }
             if (cur.length() > 0) {
-                target.add(cur.toString());
+                out.add(cur.toString());
             }
         }
+        return out;
     }
 
     private static int parseWrap() {
@@ -365,12 +374,6 @@ public final class TambouiUi implements JclawUi {
         } catch (NumberFormatException e) {
             return 88;
         }
-    }
-
-    private static List<String> tail(List<String> src, int n) {
-        int size = src.size();
-        if (size <= n) return new ArrayList<>(src);
-        return new ArrayList<>(src.subList(size - n, size));
     }
 
     private static String pad(String s, int width) {

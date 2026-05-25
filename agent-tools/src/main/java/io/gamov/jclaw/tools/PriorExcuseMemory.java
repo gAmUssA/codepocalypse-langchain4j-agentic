@@ -17,12 +17,4 @@ public interface PriorExcuseMemory {
 
     /** No memory installed — the Round 2 state. */
     PriorExcuseMemory EMPTY = List::of;
-
-    /** A named, explicit empty implementation for clarity at call sites. */
-    final class Empty implements PriorExcuseMemory {
-        @Override
-        public List<String> searchPriorExcuses() {
-            return List.of();
-        }
-    }
 }

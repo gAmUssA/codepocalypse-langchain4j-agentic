@@ -39,10 +39,6 @@ public final class McpBackends implements AutoCloseable {
         Runtime.getRuntime().addShutdownHook(new Thread(this::close, "jclaw-mcp-shutdown"));
     }
 
-    public McpClient client() {
-        return client;
-    }
-
     /** Invoke an MCP tool by name with a JSON-object argument string; returns its text result. */
     public String call(String tool, String argsJson) {
         return client.executeTool(ToolExecutionRequest.builder()
