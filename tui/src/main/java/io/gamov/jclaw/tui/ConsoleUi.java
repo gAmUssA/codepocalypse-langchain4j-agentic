@@ -3,17 +3,14 @@ package io.gamov.jclaw.tui;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
-import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * A plain-terminal {@link JclawUi}: CHAT / TRACE / PROMPT rendered as prefixed,
  * ANSI-colored lines on a single scrolling stream. Always works (no TTY required,
  * survives piped stdin), so it is the headless and fallback implementation.
  *
- * <p>The three logical panes map to glyph prefixes:
- * <pre>
- *   💬  CHAT      ▸/└  TRACE      &gt;  PROMPT
- * </pre>
+ * <p>Under this implementation {@link #run} simply executes the agent task on the
+ * calling thread — input is read straight from stdin — and returns when it completes.
  */
 public final class ConsoleUi implements JclawUi {
 
@@ -26,7 +23,6 @@ public final class ConsoleUi implements JclawUi {
 
     private final String title;
     private final Object lock = new Object();
-    private final AtomicLong startNanos = new AtomicLong();
     private final BufferedReader in =
             new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
 
@@ -35,11 +31,18 @@ public final class ConsoleUi implements JclawUi {
     }
 
     @Override
-    public void start() {
+    public void run(Runnable agentTask) {
         synchronized (lock) {
             System.out.println(YELLOW + "┌─ " + title + " " + "─".repeat(Math.max(0, 50 - title.length()))
                     + RESET);
             System.out.println(DIM + "  CHAT · TRACE · PROMPT   (press y=👍 / n=👎 when asked)" + RESET);
+        }
+        try {
+            agentTask.run();
+        } finally {
+            synchronized (lock) {
+                System.out.println(YELLOW + "└" + "─".repeat(52) + RESET);
+            }
         }
     }
 
@@ -55,7 +58,6 @@ public final class ConsoleUi implements JclawUi {
 
     @Override
     public void traceSubtaskStart(String subtask, String model) {
-        startNanos.set(System.nanoTime());
         line("▸ " + YELLOW + pad(subtask, 18) + RESET + DIM + " " + model + "   ⟳" + RESET);
     }
 
@@ -109,10 +111,8 @@ public final class ConsoleUi implements JclawUi {
     }
 
     @Override
-    public void close() {
-        synchronized (lock) {
-            System.out.println(YELLOW + "└" + "─".repeat(52) + RESET);
-        }
+    public void stop() {
+        // Nothing to tear down — run() returns when the agent task completes.
     }
 
     private void line(String s) {

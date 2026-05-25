@@ -25,22 +25,20 @@ public final class Round1App {
 
     public static void main(String[] args) {
         JclawUi ui = UiFactory.create("j-claw · LangChain4j · Round 1 (chatbot)");
-        ui.start();
 
         Jclaw jclaw = AiServices.builder(Jclaw.class)
                 .chatModel(Models.chat())
                 .build();
 
-        try {
+        ui.run(() -> {
             ui.chat("j-claw", "Hey, it's j-claw. Ask me to get you out of a dinner. (blank line to quit)");
             String line;
             while (!(line = ui.askUser("you:")).isBlank()) {
                 ui.chat("you", line);
                 ui.chat("j-claw", jclaw.chat(line));
             }
-        } finally {
-            ui.close();
-        }
+            ui.stop();
+        });
     }
 
     private Round1App() {}

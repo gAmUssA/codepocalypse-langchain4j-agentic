@@ -34,7 +34,6 @@ public final class Round3App {
 
     public static void main(String[] args) {
         JclawUi ui = UiFactory.create("j-claw · LangChain4j Agentic · Round 3 (memory)");
-        ui.start();
 
         McpBackends mcp = new McpBackends();
         Path memoryFile = Path.of(MEMORY);
@@ -60,14 +59,15 @@ public final class Round3App {
                 .build();
 
         try {
-            String ask = ui.askUser("What should j-claw do?");
-            if (ask == null || ask.isBlank()) {
-                ask = "Decline the JNation 2026 speaker dinner from Roberto Cortez.";
-            }
-            ui.chat("you", ask);
-            ui.chat("j-claw", agent.handle(ask));
+            ui.run(() -> {
+                String ask = ui.askUser("What should j-claw do?");
+                if (ask == null || ask.isBlank()) {
+                    ask = "Decline the JNation 2026 speaker dinner from Roberto Cortez.";
+                }
+                ui.chat("you", ask);
+                ui.chat("j-claw", agent.handle(ask));
+            });
         } finally {
-            ui.close();
             mcp.close();
         }
     }

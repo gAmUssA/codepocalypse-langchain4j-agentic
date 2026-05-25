@@ -53,12 +53,12 @@ and the mock jar resolve by relative path and the keyboard `y`/`n` reactions wor
 
 ## The four rounds (demo-spec §8)
 
-| Round | Module | What's new | Entry point |
-|-------|--------|-----------|-------------|
-| 1 | `round1-chatbot` | Plain `AiServices` one-liner. No agentic module, no tools, no memory — the "this isn't an agent" before-picture. | `io.gamov.jclaw.round1.Round1App` |
-| 2 | `round2-tools-mcp` | One agent + `UserTools`/`ReadTools`/`WriteTools` + the mock MCP servers. **No memory** → reuses an overused excuse. | `Round2App` |
-| 3 | `round3-memory` | Round 2 + chat memory and `searchPriorExcuses`, both backed by `mocks/memory.sqlite`. Now it avoids used flavors. | `Round3App` |
-| 4 | `round4-pipeline` | **The headline.** Four-phase typed `CriticResult` pipeline, per-phase models + tool slicing, observability. | `Round4App` |
+| Round | Module             | What's new                                                                                                          | Entry point                       |
+|-------|--------------------|---------------------------------------------------------------------------------------------------------------------|-----------------------------------|
+| 1     | `round1-chatbot`   | Plain `AiServices` one-liner. No agentic module, no tools, no memory — the "this isn't an agent" before-picture.    | `io.gamov.jclaw.round1.Round1App` |
+| 2     | `round2-tools-mcp` | One agent + `UserTools`/`ReadTools`/`WriteTools` + the mock MCP servers. **No memory** → reuses an overused excuse. | `Round2App`                       |
+| 3     | `round3-memory`    | Round 2 + chat memory and `searchPriorExcuses`, both backed by `mocks/memory.sqlite`. Now it avoids used flavors.   | `Round3App`                       |
+| 4     | `round4-pipeline`  | **The headline.** Four-phase typed `CriticResult` pipeline, per-phase models + tool slicing, observability.         | `Round4App`                       |
 
 ### Shared modules
 
@@ -101,13 +101,13 @@ The spec names fictional models (GPT-5.2 / Sonnet 4 / O3); `Models` maps them on
 ones and lets you override any phase via env var — handy for hot-swapping on a rate limit,
 or running single-provider:
 
-| Phase | Default | Env override |
-|-------|---------|--------------|
-| identify | `gpt-4o-mini` | `JCLAW_MODEL_IDENTIFY` |
-| deploy | `claude-sonnet-4-5` | `JCLAW_MODEL_DEPLOY` |
-| verify | `o3` | `JCLAW_MODEL_VERIFY` |
-| refine | `claude-sonnet-4-5` | `JCLAW_MODEL_REFINE` |
-| rounds 1–3 | `claude-sonnet-4-5` | `JCLAW_MODEL_CHAT` |
+| Phase      | Default             | Env override           |
+|------------|---------------------|------------------------|
+| identify   | `gpt-4o-mini`       | `JCLAW_MODEL_IDENTIFY` |
+| deploy     | `claude-sonnet-4-5` | `JCLAW_MODEL_DEPLOY`   |
+| verify     | `o3`                | `JCLAW_MODEL_VERIFY`   |
+| refine     | `claude-sonnet-4-5` | `JCLAW_MODEL_REFINE`   |
+| rounds 1–3 | `claude-sonnet-4-5` | `JCLAW_MODEL_CHAT`     |
 
 Provider is inferred from the model-name prefix (`gpt`/`o1`/`o3`/`o4` → OpenAI, else Anthropic).
 All-OpenAI smoke test, for example:

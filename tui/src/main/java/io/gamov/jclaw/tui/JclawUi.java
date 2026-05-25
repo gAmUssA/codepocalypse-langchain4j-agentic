@@ -5,16 +5,21 @@ package io.gamov.jclaw.tui;
  * abstraction so the agent side never depends on a specific TUI library. Two
  * implementations exist: {@code ConsoleUi} (always works, used for piped/headless
  * runs) and {@code TambouiUi} (the three-pane shell, loaded reflectively by
- * {@link UiFactory} when a real terminal is present).
+ * {@link UiFactory} when {@code JCLAW_UI=tamboui}).
  *
- * <p>Implementations own thread-safety: agent callbacks arrive from worker threads,
- * so a TamboUI implementation must hop onto the render thread (the tile's
- * {@code render-thread-discipline} rule).
+ * <p><b>Threading contract:</b> {@link #run(Runnable)} owns the calling thread (a TUI
+ * render loop must run on the thread that owns the terminal) and executes the agent
+ * work on a worker thread. The agent thread calls {@link #chat}, {@code trace*},
+ * {@link #askUser} and {@link #awaitReaction}; the implementation marshals those onto
+ * the render thread as needed.
  */
 public interface JclawUi extends AutoCloseable {
 
-    /** Bring the UI up. */
-    void start();
+    /**
+     * Bring the UI up and run {@code agentTask} on a worker thread. Blocks until the UI
+     * exits (the user quits, or — for the console — the task returns).
+     */
+    void run(Runnable agentTask);
 
     // --- CHAT pane ---
 
@@ -46,6 +51,11 @@ public interface JclawUi extends AutoCloseable {
     /** Block until the user presses y (👍) or n (👎) (UserTools.awaitReaction). */
     Reaction awaitReaction(String prompt);
 
+    /** Request the UI to exit (so {@link #run} returns). */
+    void stop();
+
     @Override
-    void close();
+    default void close() {
+        stop();
+    }
 }

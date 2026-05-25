@@ -23,7 +23,6 @@ public final class Round2App {
 
     public static void main(String[] args) {
         JclawUi ui = UiFactory.create("j-claw · LangChain4j Agentic · Round 2 (tools + MCP)");
-        ui.start();
 
         McpBackends mcp = new McpBackends();
 
@@ -40,14 +39,15 @@ public final class Round2App {
                 .build();
 
         try {
-            String ask = ui.askUser("What should j-claw do?");
-            if (ask == null || ask.isBlank()) {
-                ask = "Decline the JNation 2026 speaker dinner from Roberto Cortez.";
-            }
-            ui.chat("you", ask);
-            ui.chat("j-claw", agent.handle(ask));
+            ui.run(() -> {
+                String ask = ui.askUser("What should j-claw do?");
+                if (ask == null || ask.isBlank()) {
+                    ask = "Decline the JNation 2026 speaker dinner from Roberto Cortez.";
+                }
+                ui.chat("you", ask);
+                ui.chat("j-claw", agent.handle(ask));
+            });
         } finally {
-            ui.close();
             mcp.close();
         }
     }
