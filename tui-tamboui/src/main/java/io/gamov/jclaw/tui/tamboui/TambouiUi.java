@@ -227,8 +227,7 @@ public final class TambouiUi implements JclawUi {
         List<String> rows = tail(lines, 500);
         var el = list(rows);
         el.highlightSymbol("");   // no "> " marker on the newest row
-        el.stickyScroll();        // keep following the bottom as rows are appended
-        el.scrollToEnd();         // and start pinned to the newest line
+        el.stickyScroll();        // pin to the bottom and keep following new rows
         return el;
     }
 
