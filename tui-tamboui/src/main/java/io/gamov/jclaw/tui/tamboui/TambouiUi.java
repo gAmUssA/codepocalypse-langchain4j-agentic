@@ -226,10 +226,9 @@ public final class TambouiUi implements JclawUi {
     private static dev.tamboui.toolkit.elements.ListElement<?> bottomList(List<String> lines) {
         List<String> rows = tail(lines, 500);
         var el = list(rows);
-        el.highlightSymbol("");                 // no "> " marker on the newest row
-        if (!rows.isEmpty()) {
-            el.selected(rows.size() - 1);       // selecting the last row scrolls the viewport to it
-        }
+        el.highlightSymbol("");   // no "> " marker on the newest row
+        el.stickyScroll();        // keep following the bottom as rows are appended
+        el.scrollToEnd();         // and start pinned to the newest line
         return el;
     }
 
