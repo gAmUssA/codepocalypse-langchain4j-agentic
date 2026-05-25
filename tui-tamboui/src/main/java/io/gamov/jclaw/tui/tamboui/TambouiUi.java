@@ -214,12 +214,23 @@ public final class TambouiUi implements JclawUi {
 
     private Element buildRoot() {
         Column inner = column(
-                panel("CHAT", list(tail(chatLines, 200))).rounded().fill(),
-                panel("TRACE", list(tail(traceLines, 200))).rounded().fill(),
+                panel("CHAT", bottomList(chatLines)).rounded().fill(),
+                panel("TRACE", bottomList(traceLines)).rounded().fill(),
                 panel("PROMPT", text(promptDisplay())).rounded().length(3)
         ).spacing(0);
         // Yellow outer frame = LC4J brand color (§7).
         return panel(title, inner).rounded().yellow();
+    }
+
+    /** A list that keeps recent history and auto-scrolls to the newest line. */
+    private static dev.tamboui.toolkit.elements.ListElement<?> bottomList(List<String> lines) {
+        List<String> rows = tail(lines, 500);
+        var el = list(rows);
+        el.highlightSymbol("");                 // no "> " marker on the newest row
+        if (!rows.isEmpty()) {
+            el.selected(rows.size() - 1);       // selecting the last row scrolls the viewport to it
+        }
+        return el;
     }
 
     private String promptDisplay() {
