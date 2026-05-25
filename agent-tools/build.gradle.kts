@@ -17,6 +17,8 @@ dependencies {
     api("dev.langchain4j:langchain4j-agentic:$agentic")
     api("dev.langchain4j:langchain4j-mcp:$agentic")
     implementation("org.xerial:sqlite-jdbc:$sqlite")
+    // Silence SLF4J "no providers" noise (e.g. during the seedMemory task).
+    runtimeOnly("org.slf4j:slf4j-nop:${providers.gradleProperty("slf4jVersion").get()}")
 }
 
 // `./gradlew :agent-tools:seedMemory` writes mocks/memory.sqlite with the 3 prior declines (§6).
