@@ -108,17 +108,21 @@ public final class TambouiUi implements JclawUi {
         }
     }
 
+    // Wrap width (chars). Lines longer than this overflow the pane and trample borders,
+    // so we word-wrap and split on newlines before adding. Override with JCLAW_WRAP.
+    private static final int WRAP = parseWrap();
+
     // --- CHAT pane ---
 
     @Override
     public void chat(String role, String text) {
-        chatLines.add(role + ": " + text);
+        addWrapped(chatLines, role + ": " + text);
         nudge();
     }
 
     @Override
     public void pingPrivate(String text) {
-        chatLines.add("🔒 (private) " + text);
+        addWrapped(chatLines, "🔒 (private) " + text);
         nudge();
     }
 
@@ -127,25 +131,25 @@ public final class TambouiUi implements JclawUi {
     @Override
     public void traceSubtaskStart(String subtask, String model) {
         currentSubtask = subtask;
-        traceLines.add("▸ " + pad(subtask, 16) + " " + model + "   ⟳");
+        addWrapped(traceLines, "▸ " + pad(subtask, 16) + " " + model + "   ⟳");
         nudge();
     }
 
     @Override
     public void traceSubtaskEnd(String subtask, double seconds, boolean ok) {
-        traceLines.add("  " + pad(subtask, 16) + String.format(" %4.1fs ", seconds) + (ok ? "✓" : "✗"));
+        addWrapped(traceLines, "  " + pad(subtask, 16) + String.format(" %4.1fs ", seconds) + (ok ? "✓" : "✗"));
         nudge();
     }
 
     @Override
     public void traceTool(String toolName, String summary) {
-        traceLines.add("    └ " + toolName + " → " + summary);
+        addWrapped(traceLines, "    └ " + toolName + " → " + summary);
         nudge();
     }
 
     @Override
     public void traceNote(String text) {
-        traceLines.add("  " + text);
+        addWrapped(traceLines, "  " + text);
         nudge();
     }
 
@@ -307,6 +311,50 @@ public final class TambouiUi implements JclawUi {
         ToolkitRunner r = runner;
         if (r != null && r.isRunning()) {
             r.runOnRenderThread(() -> { /* state already mutated; this requests a repaint */ });
+        }
+    }
+
+    /** Word-wrap {@code text} (honoring embedded newlines) to {@link #WRAP} and append each row. */
+    private static void addWrapped(List<String> target, String text) {
+        for (String paragraph : text.split("\n", -1)) {
+            String para = paragraph.replace("\r", "").replace("\t", "  ");
+            if (para.isEmpty()) {
+                target.add("");
+                continue;
+            }
+            StringBuilder cur = new StringBuilder();
+            for (String word : para.split(" ")) {
+                // Hard-break a word that's longer than the wrap width.
+                while (word.length() > WRAP) {
+                    if (cur.length() > 0) {
+                        target.add(cur.toString());
+                        cur.setLength(0);
+                    }
+                    target.add(word.substring(0, WRAP));
+                    word = word.substring(WRAP);
+                }
+                if (cur.length() == 0) {
+                    cur.append(word);
+                } else if (cur.length() + 1 + word.length() <= WRAP) {
+                    cur.append(' ').append(word);
+                } else {
+                    target.add(cur.toString());
+                    cur.setLength(0);
+                    cur.append(word);
+                }
+            }
+            if (cur.length() > 0) {
+                target.add(cur.toString());
+            }
+        }
+    }
+
+    private static int parseWrap() {
+        try {
+            int w = Integer.parseInt(System.getenv().getOrDefault("JCLAW_WRAP", "88"));
+            return Math.max(20, w);
+        } catch (NumberFormatException e) {
+            return 88;
         }
     }
 
