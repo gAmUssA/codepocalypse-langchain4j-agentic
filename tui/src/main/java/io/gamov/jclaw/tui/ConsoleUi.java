@@ -62,9 +62,10 @@ public final class ConsoleUi implements JclawUi {
     }
 
     @Override
-    public void traceSubtaskEnd(String subtask, double seconds, boolean ok) {
+    public void traceSubtaskEnd(String subtask, double seconds, boolean ok, String metrics) {
         String mark = ok ? GREEN + "✓" : RED + "✗";
-        line("  " + pad(subtask, 18) + DIM + String.format(" %4.1fs ", seconds) + RESET + mark + RESET);
+        String suffix = (metrics == null || metrics.isEmpty()) ? "" : DIM + "  " + metrics + RESET;
+        line("  " + pad(subtask, 18) + DIM + String.format(" %4.1fs ", seconds) + RESET + mark + RESET + suffix);
     }
 
     @Override

@@ -149,8 +149,9 @@ public final class TambouiUi implements JclawUi {
     }
 
     @Override
-    public void traceSubtaskEnd(String subtask, double seconds, boolean ok) {
-        append(traceList, "  " + pad(subtask, 16) + String.format(" %4.1fs ", seconds) + (ok ? "✓" : "✗"),
+    public void traceSubtaskEnd(String subtask, double seconds, boolean ok, String metrics) {
+        String suffix = (metrics == null || metrics.isEmpty()) ? "" : "  " + metrics;
+        append(traceList, "  " + pad(subtask, 16) + String.format(" %4.1fs ", seconds) + (ok ? "✓" : "✗") + suffix,
                 ok ? Color.GREEN : Color.LIGHT_RED);
     }
 

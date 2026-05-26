@@ -4,6 +4,7 @@ import dev.langchain4j.agentic.observability.AfterAgentToolExecution;
 import dev.langchain4j.agentic.observability.AgentListener;
 import dev.langchain4j.agentic.observability.AgentRequest;
 import dev.langchain4j.agentic.observability.AgentResponse;
+import io.gamov.jclaw.obs.UsageTracker;
 import io.gamov.jclaw.tui.JclawUi;
 
 import java.util.Map;
@@ -38,6 +39,8 @@ public final class TuiTraceListener implements AgentListener {
     @Override
     public void beforeAgentInvocation(AgentRequest request) {
         startNanos.put(request.agentName(), System.nanoTime());
+        // Correlate the model calls this agent is about to make with its name (Tier 1).
+        UsageTracker.SHARED.beginAgent(request.agentName());
         ui.thinking(true);
         ui.traceSubtaskStart(request.agentName(), modelLabel.apply(request.agentName()));
     }
@@ -46,8 +49,18 @@ public final class TuiTraceListener implements AgentListener {
     public void afterAgentInvocation(AgentResponse response) {
         Long start = startNanos.remove(response.agentName());
         double seconds = start == null ? 0.0 : (System.nanoTime() - start) / 1_000_000_000.0;
-        ui.traceSubtaskEnd(response.agentName(), seconds, true);
+        ui.traceSubtaskEnd(response.agentName(), seconds, true, tokens(response.agentName()));
         ui.thinking(false);
+    }
+
+    /** Per-invocation token figure for the trace line, e.g. {@code "1,240 tok"} (blank if none). */
+    private static String tokens(String agentName) {
+        UsageTracker.Usage u = UsageTracker.SHARED.forFinishedAgent(agentName);
+        if (u.totalTokens() == 0) {
+            return "";
+        }
+        String tok = String.format("%,d tok", u.totalTokens());
+        return u.calls() > 1 ? tok + " · " + u.calls() + " calls" : tok;
     }
 
     @Override

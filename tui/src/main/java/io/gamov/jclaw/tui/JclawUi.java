@@ -34,8 +34,11 @@ public interface JclawUi extends AutoCloseable {
     /** A subtask started: a new ⟳ line "▸ name   model". */
     void traceSubtaskStart(String subtask, String model);
 
-    /** A subtask finished: mark the line ✓/✗ with its duration. */
-    void traceSubtaskEnd(String subtask, double seconds, boolean ok);
+    /**
+     * A subtask finished: mark the line ✓/✗ with its duration and an optional {@code metrics}
+     * suffix (e.g. token usage like {@code "1,240 tok"}); pass {@code ""} for none.
+     */
+    void traceSubtaskEnd(String subtask, double seconds, boolean ok, String metrics);
 
     /** A tool call under the current subtask: "└ name → summary". */
     void traceTool(String toolName, String summary);

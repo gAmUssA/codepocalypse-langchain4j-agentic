@@ -3,6 +3,7 @@ package io.gamov.jclaw.config;
 import dev.langchain4j.model.anthropic.AnthropicChatModel;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.openai.OpenAiChatModel;
+import io.gamov.jclaw.obs.UsageTracker;
 
 /**
  * Multi-provider model factory (Anthropic + OpenAI mix). The four-phase pipeline
@@ -76,6 +77,7 @@ public final class Models {
                     .apiKey(requireKey("OPENAI_API_KEY", modelName))
                     .modelName(modelName)
                     // Leave temperature unset: OpenAI reasoning models (o3) reject non-default values.
+                    .listeners(UsageTracker.SHARED)   // per-call token + latency observability (Tier 1)
                     .build();
         }
         return AnthropicChatModel.builder()
@@ -83,6 +85,7 @@ public final class Models {
                 .modelName(modelName)
                 .maxTokens(ANTHROPIC_MAX_TOKENS)
                 .cacheSystemMessages(true)   // cut input-token cost within the prompt-cache TTL
+                .listeners(UsageTracker.SHARED)   // per-call token + latency observability (Tier 1)
                 .build();
     }
 
