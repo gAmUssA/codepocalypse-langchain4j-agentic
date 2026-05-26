@@ -1,8 +1,11 @@
 package io.gamov.jclaw.tui.tamboui;
 
+import dev.tamboui.style.Color;
 import dev.tamboui.toolkit.app.ToolkitRunner;
 import dev.tamboui.toolkit.element.Element;
 import dev.tamboui.toolkit.elements.Column;
+import dev.tamboui.toolkit.elements.Panel;
+import dev.tamboui.toolkit.elements.TextElement;
 import dev.tamboui.tui.event.Event;
 import dev.tamboui.tui.event.KeyCode;
 import dev.tamboui.tui.event.KeyEvent;
@@ -215,14 +218,50 @@ public final class TambouiUi implements JclawUi {
     // --- rendering ---
 
     private Element buildRoot() {
-        // The same persistent list instances every frame — only the PROMPT text is rebuilt.
-        Column inner = column(
-                panel("CHAT", chatList).rounded().fill(),
-                panel("TRACE", traceList).rounded().fill(),
-                panel("PROMPT", text(promptDisplay())).rounded().length(3)
-        ).spacing(0);
-        // Yellow outer frame = LC4J brand color (§7).
-        return panel(title, inner).rounded().yellow();
+        boolean chatActive = scrollTarget == chatList;
+        boolean traceActive = scrollTarget == traceList;
+
+        Panel chatPanel = panel(chatActive ? "CHAT  ⇕" : "CHAT", chatList);
+        styleScrollPane(chatPanel, chatActive, Color.CYAN, Color.LIGHT_CYAN);
+
+        Panel tracePanel = panel(traceActive ? "TRACE  ⇕" : "TRACE", traceList);
+        styleScrollPane(tracePanel, traceActive, Color.MAGENTA, Color.LIGHT_MAGENTA);
+
+        TextElement promptEl = text(promptDisplay());
+        Panel promptPanel = panel("PROMPT", promptEl).rounded().length(3);
+        if (mode == Mode.REACTION) {
+            promptEl.yellow();
+            promptPanel.borderColor(Color.LIGHT_YELLOW);
+        } else if (busyDepth.get() > 0) {
+            promptEl.cyan();
+            promptPanel.borderColor(Color.LIGHT_BLUE);
+        } else if (mode == Mode.TEXT) {
+            promptEl.white();
+            promptPanel.borderColor(Color.GREEN);
+        } else {
+            promptEl.gray();
+            promptPanel.borderColor(Color.GREEN);
+        }
+
+        Column inner = column(chatPanel, tracePanel, promptPanel).spacing(0);
+        // Yellow outer frame = LC4J brand color (§7), with a help line along the bottom.
+        Panel outer = panel(title, inner);
+        outer.rounded();
+        outer.borderColor(Color.YELLOW);
+        outer.bottomTitle("Tab ⇆ pane · ↑↓ PgUp/PgDn Home/End scroll · q quit");
+        return outer;
+    }
+
+    /** Color a scrollable pane and emphasize it (bright double border) when it's the scroll target. */
+    private static void styleScrollPane(Panel panel, boolean active, Color base, Color bright) {
+        if (active) {
+            panel.doubleBorder();
+            panel.borderColor(bright);
+        } else {
+            panel.rounded();
+            panel.borderColor(base);
+        }
+        panel.fill();
     }
 
     private static dev.tamboui.toolkit.elements.ListElement<?> newLogList() {
