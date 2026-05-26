@@ -58,7 +58,7 @@ and the mock jar resolve by relative path and the keyboard `y`/`n` reactions wor
 | 1     | `round1-chatbot`   | Plain `AiServices` one-liner. No agentic module, no tools, no memory — the "this isn't an agent" before-picture.    | `io.gamov.jclaw.round1.Round1App` |
 | 2     | `round2-tools-mcp` | One agent + `UserTools`/`ReadTools`/`WriteTools` + the mock MCP servers. **No memory** → reuses an overused excuse. | `Round2App`                       |
 | 3     | `round3-memory`    | Round 2 + chat memory and `searchPriorExcuses`, both backed by `mocks/memory.sqlite`. Now it avoids used flavors.   | `Round3App`                       |
-| 4     | `round4-pipeline`  | **The headline.** Four-phase typed `CriticResult` pipeline, per-phase models + tool slicing, observability.         | `Round4App`                       |
+| 4     | `round4-pipeline`  | **The headline.** An LLM intent router (`conditionalBuilder`) in front of a four-phase typed `CriticResult` pipeline, per-phase models + tool slicing, observability.         | `Round4App`                       |
 
 ### Shared modules
 
@@ -73,13 +73,26 @@ and the mock jar resolve by relative path and the keyboard `y`/`n` reactions wor
 
 ## The pipeline (Round 4)
 
+Each turn first hits an **LLM intent router** (`requestRouter`, a fast/cheap classifier —
+`gpt-4o-mini` by default) that tags the message `DECLINE` or `FOLLOWUP`. A
+`conditionalBuilder` routes `DECLINE` into the four-phase pipeline and `FOLLOWUP` into a
+`ChatResponder` that answers from the persistent memory and **never sends anything** — so a
+"why did you send it twice?" follow-up no longer triggers a second decline.
+
 ```
-identify ─▶ deploy ─▶ ┌─ verify ──(successful)──▶ finish → deliver
-                      │     │
-                      │  (!successful, feedback)
-                      │     ▼
-                      └── refine ──▶ verify ...        (loop, max 3)
+                          ┌─ FOLLOWUP ─▶ chatResponder ─▶ reply (no send)
+router (classify) ─▶ cond ┤
+                          └─ DECLINE  ─▶ identify ─▶ deploy ─▶ ┌─ verify ──(approved)──▶ deliver
+                                                              │     │
+                                                              │  (!approved, feedback)
+                                                              │     ▼
+                                                              └── refine ──▶ verify ...   (loop, max 3)
 ```
+
+**Delivery is gated on the typed verdict.** `sendDeclineToOrganizer` runs only when the
+critic actually approved a draft (`criticResult.successful()`). If the loop hits `maxIterations`
+without an approval, j-claw holds the draft back, sends nothing, and says so — it never
+delivers an unapproved excuse.
 
 - `identifyDecline` — `String → DeclineRequest`. Tools: user + read. Model: **gpt-4o-mini**.
 - `deployDecline` — `DeclineRequest → DeclineDeployment`. Tools: read + write, **no user
@@ -143,10 +156,30 @@ it can't be exercised from a Gradle/CI task.
 
 ## Observability (LangChain4j)
 
-- A `TuiTraceListener` (an `AgentListener`, inherited by sub-agents) turns every subtask
-  entry/exit and tool call into a TRACE-pane line.
-- An `AgentMonitor` + `HtmlReportGenerator` write `round4-run.html` after a run — the
-  invocation tree, timings, and token usage.
+Three layers, narrated as part of the Round 4 reveal (see `demo-spec.md` §7b):
+
+- **Tier 1 — per-call tokens + latency.** `UsageTracker` (a core `ChatModelListener` in
+  `common/.../obs/`) is attached to *every* model by `Models`. It sums tokens across an
+  agent's tool round-trips — which `AgentResponse.chatResponse()` can't, that's the last call
+  only — and attributes them to the running agent via a thread-local set from the agent layer.
+  A `TuiTraceListener` (an `AgentListener`, inherited by sub-agents) turns every subtask
+  entry/exit and tool call into a TRACE-pane line, each ending with its token figure, e.g.
+  `identifyDecline … 0.8s ✓ 3,004 tok · 3 calls`. Works in **all rounds** for free.
+- **Tier 2 — loop-count + scope dump** (Round 4, post-run). `scope.agentInvocations(...)`
+  gives the verify/refine convergence count and whether it `converged (approved)` or
+  `stopped at max iterations (NOT approved)`; `scope.state()` dumps the shared blackboard
+  (`declineRequest`, `deployment`, `criticResult`, `category`, …). A run-total token line
+  follows.
+- **Reports — two HTML artifacts written each decline:**
+  - `round4-run.html` — LangChain4j's `HtmlReportGenerator`: **System Topology** (node types,
+    return types, input/output key wiring) + **Execution History**. (In `1.15.0-beta25` this
+    carries no token figures — hence the companion below.)
+  - `round4-metrics.html` — our `UsageHtmlReport`: per-agent **token + latency breakdown**
+    (calls, input/output/total tokens, a share bar, time), sorted by cost, with a reconciling
+    TOTAL row, using the **actual** model each agent reported. Makes the "the reasoning critic
+    spent 70% of the tokens" point visual.
+
+Both HTML files are git-ignored (generated at runtime).
 
 ## Rounds as branches / worktrees
 
