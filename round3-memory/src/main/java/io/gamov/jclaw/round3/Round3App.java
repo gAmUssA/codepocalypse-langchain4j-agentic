@@ -1,9 +1,9 @@
 package io.gamov.jclaw.round3;
 
 import dev.langchain4j.agentic.AgenticServices;
-import dev.langchain4j.memory.chat.MessageWindowChatMemory;
 import io.gamov.jclaw.config.Models;
 import io.gamov.jclaw.tools.McpBackends;
+import io.gamov.jclaw.tools.PersistentConversation;
 import io.gamov.jclaw.tools.ReadTools;
 import io.gamov.jclaw.tools.SqlitePriorExcuseMemory;
 import io.gamov.jclaw.tools.TuiTraceListener;
@@ -16,11 +16,12 @@ import java.nio.file.Path;
 /**
  * Round 3 — j-claw v2: memory (demo-spec §8, 18:00–23:00).
  *
- * <p>Round 2 + memory. The headline is LangChain4j's <b>{@code ChatMemory} API</b>
- * (a {@code MessageWindowChatMemory}): j-claw now remembers the conversation, so it stops
- * gaslighting you and the "I have no memory" gag from Round 2 gets its payoff. Alongside it,
- * {@link SqlitePriorExcuseMemory} backs the {@code searchPriorExcuses} tool with the three
- * prior declines seeded into {@code mocks/memory.sqlite} (§6), so it also avoids reused flavors.
+ * <p>Round 2 + memory. The headline is LangChain4j's <b>{@code ChatMemory} API, persisted</b> to
+ * the shared {@code mocks/memory.sqlite} ({@link PersistentConversation}): j-claw remembers prior
+ * conversations <em>across sessions</em> — so it stops gaslighting you (the payoff to Round 2's
+ * "I have no memory" gag) and can recall a dinner you discussed last year. Alongside it,
+ * {@link SqlitePriorExcuseMemory} backs the {@code searchPriorExcuses} tool with the three prior
+ * declines seeded into the same file (§6), so it also avoids reused flavors.
  */
 public final class Round3App {
 
@@ -36,15 +37,15 @@ public final class Round3App {
         ReadTools readTools = new ReadTools(mcp, new SqlitePriorExcuseMemory(memoryFile));
         WriteTools writeTools = new WriteTools(mcp);
 
-        // THE round-3 headline: LangChain4j's ChatMemory API. j-claw now remembers the
-        // conversation, so the "I have no memory" gag from Round 2 gets its payoff.
-        // (In-memory MessageWindowChatMemory — a persistent sqlite-backed ChatMemoryStore would
-        // be the §6 ideal, but replaying a tool-calling transcript out of a store trips OpenAI's
-        // "invalid messages[*].role" check; the in-memory window is the same API and is robust
-        // across providers.)
+        // THE round-3 headline: LangChain4j's ChatMemory API, PERSISTED to mocks/memory.sqlite (§6).
+        // j-claw remembers prior conversations across sessions ("decline the dinner we talked about
+        // last year") — the payoff to Round 2's "I have no memory" gag. The persisted history is the
+        // clean transcript (user + j-claw replies) preloaded into a live MessageWindowChatMemory.
+        PersistentConversation conversation = new PersistentConversation(memoryFile, "viktor");
+
         JclawAgent agent = AgenticServices.agentBuilder(JclawAgent.class)
                 .chatModel(Models.chat())
-                .chatMemory(MessageWindowChatMemory.withMaxMessages(40))
+                .chatMemory(conversation.load(40, 10))   // preloaded with recent persisted turns
                 .tools(readTools, writeTools)
                 .maxSequentialToolsInvocations(15)
                 .name("jclaw")
@@ -59,7 +60,9 @@ public final class Round3App {
                 }
                 while (ask != null && !ask.isBlank()) {
                     ui.chat("you", ask);
-                    ui.chat("j-claw", agent.handle(ask));
+                    String reply = agent.handle(ask);
+                    ui.chat("j-claw", reply);
+                    conversation.record(ask, reply);   // persist the exchange for next session
                     ask = ui.askUser("you: (blank to quit)");
                 }
                 ui.stop();

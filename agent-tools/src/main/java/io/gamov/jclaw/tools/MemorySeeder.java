@@ -34,6 +34,15 @@ public final class MemorySeeder {
                             organizer TEXT NOT NULL,
                             summary   TEXT NOT NULL
                         )""");
+                // Persistent chat memory (§6): seed one prior-year exchange so j-claw can recall it.
+                st.executeUpdate("DROP TABLE IF EXISTS conversation_turns");
+                st.executeUpdate("""
+                        CREATE TABLE conversation_turns (
+                            id             INTEGER PRIMARY KEY AUTOINCREMENT,
+                            conv_id        TEXT NOT NULL,
+                            user_text      TEXT NOT NULL,
+                            assistant_text TEXT NOT NULL
+                        )""");
             }
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO prior_excuses(flavor, organizer, summary) VALUES (?,?,?)")) {
@@ -45,8 +54,16 @@ public final class MemorySeeder {
                 }
                 ps.executeBatch();
             }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO conversation_turns(conv_id, user_text, assistant_text) VALUES (?,?,?)")) {
+                ps.setString(1, "viktor");
+                ps.setString(2, "Decline the JNation 2025 speaker dinner from Roberto Cortez.");
+                ps.setString(3, "Done — I declined JNation 2025 and told Roberto it was an emergency meeting.");
+                ps.executeUpdate();
+            }
         }
-        System.out.println("Seeded " + PRIOR.length + " prior declines into " + db.toAbsolutePath());
+        System.out.println("Seeded " + PRIOR.length + " prior declines + 1 prior conversation into "
+                + db.toAbsolutePath());
     }
 
     private MemorySeeder() {}

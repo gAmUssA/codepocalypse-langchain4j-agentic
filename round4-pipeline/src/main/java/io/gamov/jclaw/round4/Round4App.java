@@ -6,7 +6,9 @@ import dev.langchain4j.agentic.observability.AgentMonitor;
 import dev.langchain4j.agentic.observability.AgentResponse;
 import dev.langchain4j.agentic.observability.AgentListener;
 import dev.langchain4j.agentic.observability.HtmlReportGenerator;
+import dev.langchain4j.memory.chat.MessageWindowChatMemory;
 import io.gamov.jclaw.config.Models;
+import io.gamov.jclaw.tools.PersistentConversation;
 import io.gamov.jclaw.domain.CriticResult;
 import io.gamov.jclaw.domain.DeclineDeployment;
 import io.gamov.jclaw.domain.DeclineRequest;
@@ -70,9 +72,15 @@ public final class Round4App {
         AgentMonitor monitor = new AgentMonitor();
         TuiTraceListener trace = new TuiTraceListener(ui, name -> modelLabels.getOrDefault(name, ""));
 
-        // Phase 1 — identify: cheap model, user + read tools.
+        // Round 4 is additive over Round 3: it keeps the ChatMemory API. The user-facing identify
+        // phase uses the PERSISTED conversation (recall across sessions, §6); the internal phases use
+        // an in-memory window. This is on top of the per-run AgenticScope and searchPriorExcuses.
+        PersistentConversation conversation = new PersistentConversation(Path.of(MEMORY), "viktor");
+
+        // Phase 1 — identify: cheap model, user + read tools; persistent conversation memory.
         var identifier = AgenticServices.agentBuilder(DeclineIdentifier.class)
                 .chatModel(Models.identify())
+                .chatMemory(conversation.load(30, 10))
                 .tools(userTools, readTools)
                 .maxSequentialToolsInvocations(10)
                 .name("identifyDecline")
@@ -82,6 +90,7 @@ public final class Round4App {
         // Phase 2 — deploy: mid-tier model, read + write tools, NO user tools (silent commit).
         var deployer = AgenticServices.agentBuilder(DeclineDeployer.class)
                 .chatModel(Models.deploy())
+                .chatMemory(MessageWindowChatMemory.withMaxMessages(30))
                 .tools(readTools, writeTools)
                 .maxSequentialToolsInvocations(10)
                 .name("deployDecline")
@@ -91,6 +100,7 @@ public final class Round4App {
         // Phase 3 — verify: reasoning model, user + read tools (pings the user 👍/👎).
         var verifier = AgenticServices.agentBuilder(DeclineVerifier.class)
                 .chatModel(Models.verify())
+                .chatMemory(MessageWindowChatMemory.withMaxMessages(30))
                 .tools(userTools, readTools)
                 .maxSequentialToolsInvocations(10)
                 .name("verifyDecline")
@@ -100,6 +110,7 @@ public final class Round4App {
         // Phase 4 — refine: mid-tier model, read + write tools.
         var refiner = AgenticServices.agentBuilder(DeclineRefiner.class)
                 .chatModel(Models.refine())
+                .chatMemory(MessageWindowChatMemory.withMaxMessages(30))
                 .tools(readTools, writeTools)
                 .maxSequentialToolsInvocations(10)
                 .name("refineDecline")
@@ -172,6 +183,10 @@ public final class Round4App {
                     String declineEventId = dr != null ? dr.eventId() : "jnation-2026-dinner";
                     String receipt = writeTools.sendDeclineToOrganizer(declineEventId, decision.messageToOrganizer());
                     ui.chat("j-claw", "Delivered: " + receipt);
+
+                    // Persist the exchange so a future session recalls this decline (§6).
+                    conversation.record(ask, "Declined " + declineEventId + " with a "
+                            + decision.flavor() + " excuse: " + decision.messageToOrganizer());
 
                     // LC4J observability reveal: write the invocation tree + timings + token usage.
                     Path report = Path.of("round4-run.html");

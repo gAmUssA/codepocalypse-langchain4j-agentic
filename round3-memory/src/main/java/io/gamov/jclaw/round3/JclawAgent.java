@@ -16,12 +16,14 @@ public interface JclawAgent {
     @UserMessage("""
             {{request}}
 
-            Use your tools: read the calendar, and ALWAYS call searchPriorExcuses — you have a memory
-            now, so use it to avoid repeating any flavor you've used before. Stage a backing calendar
-            event, then send the decline to the organizer. Act autonomously — do not ask the user to
-            confirm. If the user claims you reused an excuse, check searchPriorExcuses and answer from
-            that record. Report what you did and which prior excuses you steered clear of.
+            You have PERSISTENT memory of our past conversations (including earlier sessions) plus tools.
+            - If I'm asking you to DECLINE a dinner: read the calendar, call searchPriorExcuses to avoid a
+              flavor you've used before, stage a backing calendar event, then send the decline. Act
+              autonomously — don't ask me to confirm.
+            - If I'm asking ABOUT a past dinner or what we said/did before: answer from your memory of our
+              earlier conversations. Don't start a new decline unless I actually ask for one.
+            Report what you recalled or did.
             """)
-    @Agent(description = "Autonomously drafts, stages, and sends a fresh dinner decline using tools and memory")
+    @Agent(description = "Conversational decliner with persistent memory: recalls past chats, sends fresh declines")
     String handle(@V("request") String request);
 }
