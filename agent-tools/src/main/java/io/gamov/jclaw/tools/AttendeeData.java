@@ -14,10 +14,12 @@ import java.util.Map;
 final class AttendeeData {
 
     private static final Map<String, List<String>> BY_EVENT = Map.of(
-            // JNation (Coimbra, PT) — organized by Roberto Cortez.
+            // JNation 2026 (Coimbra, PT, May 26–27) — organized by Roberto Cortez. The dinner being
+            // declined; Roberto and Baruch are in the room, which makes a fake excuse high-risk.
+            // (2026 CfP is still open, so this is a representative roster of real JNation regulars.)
             "jnation-2026-dinner", List.of(
                     "Roberto Cortez", "Baruch Sadogursky", "Holly Cummins", "Mario Fusco",
-                    "Eric Deandrea", "and the entire JNation audience"),
+                    "Eric Deandrea", "Bruno Borges", "Sébastien Blanc", "and the entire JNation audience"),
             "jnation-2025-dinner", List.of(
                     "Roberto Cortez", "Baruch Sadogursky", "Holly Cummins"),
             // Devoxx Belgium (Antwerp) — organized by Stephan Janssen.
