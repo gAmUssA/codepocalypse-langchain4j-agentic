@@ -310,8 +310,10 @@ public final class TambouiUi implements JclawUi {
             return dev.tamboui.toolkit.event.EventResult.HANDLED;
         }
         // Tab switches which pane the scroll keys drive (CHAT <-> TRACE).
-        if (key.isKey(KeyCode.TAB)) {
+        // Tab may arrive as KeyCode.TAB or as a control char (codepoint 9).
+        if (key.isKey(KeyCode.TAB) || key.codePoint() == 9) {
             scrollTarget = (scrollTarget == chatList) ? traceList : chatList;
+            log("TAB -> scrollTarget=" + (scrollTarget == chatList ? "CHAT" : "TRACE"));
             nudge();
             return dev.tamboui.toolkit.event.EventResult.HANDLED;
         }
