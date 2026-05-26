@@ -6,7 +6,6 @@ import io.gamov.jclaw.tools.McpBackends;
 import io.gamov.jclaw.tools.PriorExcuseMemory;
 import io.gamov.jclaw.tools.ReadTools;
 import io.gamov.jclaw.tools.TuiTraceListener;
-import io.gamov.jclaw.tools.UserTools;
 import io.gamov.jclaw.tools.WriteTools;
 import io.gamov.jclaw.tui.JclawUi;
 import io.gamov.jclaw.tui.UiFactory;
@@ -14,10 +13,10 @@ import io.gamov.jclaw.tui.UiFactory;
 /**
  * Round 2 — j-claw v1: tools + mock MCPs (demo-spec §8, 10:00–18:00).
  *
- * <p>One agent wired to {@code UserTools} + {@code ReadTools} + {@code WriteTools} and the
- * two mock MCP servers. <b>No memory</b> ({@link PriorExcuseMemory#EMPTY}), so the agent
- * can't see prior declines and reuses an overused flavor — the failure that motivates
- * Round 3.
+ * <p>One agent wired to {@code ReadTools} + {@code WriteTools} and the two mock MCP servers.
+ * <b>No memory and no human-in-the-loop:</b> it sends a decline autonomously (reusing an
+ * overused flavor, since {@link PriorExcuseMemory#EMPTY} returns nothing), and — having no
+ * chat memory either — can't recall it when challenged. That gag motivates Round 3.
  */
 public final class Round2App {
 
@@ -26,13 +25,13 @@ public final class Round2App {
 
         McpBackends mcp = new McpBackends();
 
-        UserTools userTools = new UserTools(ui, "@viktor");
-        ReadTools readTools = new ReadTools(mcp, PriorExcuseMemory.EMPTY); // no memory yet
+        // No UserTools (autonomous, no 👍/👎) and no memory — that's the whole point of Round 2.
+        ReadTools readTools = new ReadTools(mcp, PriorExcuseMemory.EMPTY);
         WriteTools writeTools = new WriteTools(mcp);
 
         JclawAgent agent = AgenticServices.agentBuilder(JclawAgent.class)
                 .chatModel(Models.chat())
-                .tools(userTools, readTools, writeTools)
+                .tools(readTools, writeTools)
                 .maxSequentialToolsInvocations(15)
                 .name("jclaw")
                 .listener(new TuiTraceListener(ui))
