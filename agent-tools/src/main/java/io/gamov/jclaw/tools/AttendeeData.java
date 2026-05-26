@@ -4,17 +4,28 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Canned attendee lists (demo-spec §5, {@code getAttendeeList}). Who is in the room
- * decides whether a story can be corroborated or contradicted.
+ * Canned attendee lists (demo-spec §5, {@code getAttendeeList}). Who is in the room decides
+ * whether a story can be corroborated or contradicted.
+ *
+ * <p>Populated with <b>real speakers from the real conferences</b> (JNation / Devoxx BE /
+ * Spring I/O) so the names land with a Java-community audience — fetched from the conference
+ * programmes, then baked in for stage reliability (no live network).
  */
 final class AttendeeData {
 
     private static final Map<String, List<String>> BY_EVENT = Map.of(
-            "jnation-2026-dinner", List.of("Roberto Cortez", "Baruch Sadogursky", "the entire JNation audience"),
-            "jnation-2025-dinner", List.of("Roberto Cortez", "Baruch Sadogursky"),
-            "devoxx-2025-dinner",  List.of("Stephan Janssen", "Josh Long"),
-            "spring-io-2026-dinner", List.of("Sergi Almar", "Juergen Hoeller")
-    );
+            // JNation (Coimbra, PT) — organized by Roberto Cortez.
+            "jnation-2026-dinner", List.of(
+                    "Roberto Cortez", "Baruch Sadogursky", "Holly Cummins", "Mario Fusco",
+                    "Eric Deandrea", "and the entire JNation audience"),
+            "jnation-2025-dinner", List.of(
+                    "Roberto Cortez", "Baruch Sadogursky", "Holly Cummins"),
+            // Devoxx Belgium (Antwerp) — organized by Stephan Janssen.
+            "devoxx-2025-dinner", List.of(
+                    "Stephan Janssen", "Paul Sandoz", "Stuart Marks", "Adam Bien", "Ana-Maria Mihalceanu"),
+            // Spring I/O (Barcelona) — organized by Sergi Almar.
+            "spring-io-2026-dinner", List.of(
+                    "Sergi Almar", "Josh Long", "Oliver Drotbohm", "Juergen Hoeller"));
 
     private AttendeeData() {}
 
