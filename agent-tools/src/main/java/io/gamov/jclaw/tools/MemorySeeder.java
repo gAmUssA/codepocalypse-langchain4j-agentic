@@ -9,10 +9,8 @@ import java.sql.Statement;
 /**
  * Seeds {@code mocks/memory.sqlite} with the three prior declines (demo-spec §6),
  * matching the canned calendar in §2.1. Pre-seeding makes the demo work on first run
- * with no warm-up. Run: {@code ./gradlew :agent-tools:seedMemory}.
- *
- * <p>Two tables: {@code prior_excuses} (read by {@code searchPriorExcuses()}) and
- * {@code chat_messages} (the LC4J {@link SqliteChatMemoryStore} table; fills at runtime).
+ * with no warm-up. Seeds the {@code prior_excuses} table read by {@code searchPriorExcuses()}.
+ * Run: {@code ./gradlew :agent-tools:seedMemory}.
  */
 public final class MemorySeeder {
 
@@ -35,11 +33,6 @@ public final class MemorySeeder {
                             flavor    TEXT NOT NULL,
                             organizer TEXT NOT NULL,
                             summary   TEXT NOT NULL
-                        )""");
-                st.executeUpdate("""
-                        CREATE TABLE IF NOT EXISTS chat_messages (
-                            memory_id     TEXT PRIMARY KEY,
-                            messages_json TEXT NOT NULL
                         )""");
             }
             try (PreparedStatement ps = c.prepareStatement(
