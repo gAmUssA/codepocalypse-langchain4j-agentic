@@ -253,7 +253,7 @@ public final class TambouiUi implements JclawUi {
         Panel outer = panel(title, inner);
         outer.rounded();
         outer.borderColor(Color.YELLOW);
-        outer.bottomTitle("Tab ⇆ pane · ↑↓ PgUp/PgDn Home/End scroll · q quit");
+        outer.bottomTitle("Tab/←→ switch pane · ↑↓ PgUp/PgDn scroll · q quit");
         return outer;
     }
 
@@ -280,7 +280,7 @@ public final class TambouiUi implements JclawUi {
         el.highlightSymbol("");   // no "> " marker on the newest row
         el.stickyScroll();        // pin to the bottom and keep following appended rows
         el.scrollbar();           // show a scrollbar when content overflows
-        el.focusable();           // so mouse-wheel events route here
+        // NOT focusable: making it focusable lets the framework eat Tab for focus traversal.
         return el;
     }
 
@@ -309,11 +309,12 @@ public final class TambouiUi implements JclawUi {
             stop();
             return dev.tamboui.toolkit.event.EventResult.HANDLED;
         }
-        // Tab switches which pane the scroll keys drive (CHAT <-> TRACE).
+        // Switch which pane the scroll keys drive (CHAT <-> TRACE): Tab or Left/Right arrows.
         // Tab may arrive as KeyCode.TAB or as a control char (codepoint 9).
-        if (key.isKey(KeyCode.TAB) || key.codePoint() == 9) {
+        if (key.isKey(KeyCode.TAB) || key.codePoint() == 9
+                || key.isKey(KeyCode.LEFT) || key.isKey(KeyCode.RIGHT)) {
             scrollTarget = (scrollTarget == chatList) ? traceList : chatList;
-            log("TAB -> scrollTarget=" + (scrollTarget == chatList ? "CHAT" : "TRACE"));
+            log("switch -> scrollTarget=" + (scrollTarget == chatList ? "CHAT" : "TRACE"));
             nudge();
             return dev.tamboui.toolkit.event.EventResult.HANDLED;
         }
