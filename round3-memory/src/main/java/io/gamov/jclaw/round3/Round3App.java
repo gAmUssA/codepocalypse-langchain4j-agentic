@@ -1,6 +1,7 @@
 package io.gamov.jclaw.round3;
 
 import dev.langchain4j.agentic.AgenticServices;
+import dev.langchain4j.memory.chat.MessageWindowChatMemory;
 import io.gamov.jclaw.config.Models;
 import io.gamov.jclaw.tools.McpBackends;
 import io.gamov.jclaw.tools.ReadTools;
@@ -15,10 +16,11 @@ import java.nio.file.Path;
 /**
  * Round 3 — j-claw v2: memory (demo-spec §8, 18:00–23:00).
  *
- * <p>Round 2 + memory: {@link SqlitePriorExcuseMemory} backs {@code searchPriorExcuses},
- * reading the three prior declines seeded into the shared {@code mocks/memory.sqlite} (§6).
- * Now j-claw can recall what it has used and pick a <em>fresh</em> excuse — the payoff to
- * Round 2's "I have no memory" gag.
+ * <p>Round 2 + memory. The headline is LangChain4j's <b>{@code ChatMemory} API</b>
+ * (a {@code MessageWindowChatMemory}): j-claw now remembers the conversation, so it stops
+ * gaslighting you and the "I have no memory" gag from Round 2 gets its payoff. Alongside it,
+ * {@link SqlitePriorExcuseMemory} backs the {@code searchPriorExcuses} tool with the three
+ * prior declines seeded into {@code mocks/memory.sqlite} (§6), so it also avoids reused flavors.
  */
 public final class Round3App {
 
@@ -30,19 +32,19 @@ public final class Round3App {
         McpBackends mcp = new McpBackends();
         Path memoryFile = Path.of(MEMORY);
 
-        // No UserTools in Round 3: it runs autonomously (sees memory, picks a fresh excuse, sends).
-        // Human-in-the-loop (👍/👎) debuts in Round 4's verify phase.
-        //
-        // The "memory" that drives this round is searchPriorExcuses, backed by the seeded
-        // prior_excuses table in mocks/memory.sqlite — that's what lets j-claw recall and avoid
-        // flavors it has used. (A persistent ChatMemory store is intentionally NOT wired here:
-        // replaying a tool-calling transcript through OpenAI trips "invalid messages[*].role";
-        // the prior-excuse memory is the demo-relevant one and is provider-agnostic.)
+        // No UserTools in Round 3: it runs autonomously. Human-in-the-loop (👍/👎) debuts in Round 4.
         ReadTools readTools = new ReadTools(mcp, new SqlitePriorExcuseMemory(memoryFile));
         WriteTools writeTools = new WriteTools(mcp);
 
+        // THE round-3 headline: LangChain4j's ChatMemory API. j-claw now remembers the
+        // conversation, so the "I have no memory" gag from Round 2 gets its payoff.
+        // (In-memory MessageWindowChatMemory — a persistent sqlite-backed ChatMemoryStore would
+        // be the §6 ideal, but replaying a tool-calling transcript out of a store trips OpenAI's
+        // "invalid messages[*].role" check; the in-memory window is the same API and is robust
+        // across providers.)
         JclawAgent agent = AgenticServices.agentBuilder(JclawAgent.class)
                 .chatModel(Models.chat())
+                .chatMemory(MessageWindowChatMemory.withMaxMessages(40))
                 .tools(readTools, writeTools)
                 .maxSequentialToolsInvocations(15)
                 .name("jclaw")
