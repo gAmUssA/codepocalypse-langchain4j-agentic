@@ -52,6 +52,7 @@ public final class TambouiUi implements JclawUi {
     // bottom as rows are appended. Rebuilding them every render would reset the scroll to top.
     private final dev.tamboui.toolkit.elements.ListElement<?> chatList = newLogList();
     private final dev.tamboui.toolkit.elements.ListElement<?> traceList = newLogList();
+    private volatile dev.tamboui.toolkit.elements.ListElement<?> scrollTarget = chatList;
     private final LinkedBlockingQueue<Object> answers = new LinkedBlockingQueue<>(1);
 
     private volatile ToolkitRunner runner;
@@ -196,10 +197,16 @@ public final class TambouiUi implements JclawUi {
         }
     }
 
-    /** Heartbeat: advance the spinner, occasionally rotate the verb, request a repaint. */
+    /**
+     * Heartbeat: animate the spinner while busy. When idle we do NOT repaint, so a manual
+     * scroll-back isn't snapped back to the bottom by a forced re-render.
+     */
     private void tick() {
+        if (busyDepth.get() <= 0) {
+            return;
+        }
         frame++;
-        if (busyDepth.get() > 0 && frame % 7 == 0) {
+        if (frame % 7 == 0) {
             busyVerb = VERBS[(int) ((frame / 7) % VERBS.length)];
         }
         nudge();
@@ -223,6 +230,7 @@ public final class TambouiUi implements JclawUi {
         el.highlightSymbol("");   // no "> " marker on the newest row
         el.stickyScroll();        // pin to the bottom and keep following appended rows
         el.scrollbar();           // show a scrollbar when content overflows
+        el.focusable();           // so mouse-wheel events route here
         return el;
     }
 
@@ -249,6 +257,18 @@ public final class TambouiUi implements JclawUi {
         }
         if (key.isCtrlC()) {
             stop();
+            return dev.tamboui.toolkit.event.EventResult.HANDLED;
+        }
+        // Tab switches which pane the scroll keys drive (CHAT <-> TRACE).
+        if (key.isKey(KeyCode.TAB)) {
+            scrollTarget = (scrollTarget == chatList) ? traceList : chatList;
+            nudge();
+            return dev.tamboui.toolkit.event.EventResult.HANDLED;
+        }
+        // Manual scroll-back works in any mode (no inline cursor to fight over).
+        if (isScrollKey(key)) {
+            scrollTarget.handleKeyEvent(key, true);
+            nudge();
             return dev.tamboui.toolkit.event.EventResult.HANDLED;
         }
         if (mode != Mode.IDLE) {
@@ -296,6 +316,12 @@ public final class TambouiUi implements JclawUi {
 
     private static boolean isPrintable(KeyEvent key) {
         return key.code() == KeyCode.CHAR && key.codePoint() >= 32;
+    }
+
+    private static boolean isScrollKey(KeyEvent key) {
+        return key.isKey(KeyCode.UP) || key.isKey(KeyCode.DOWN)
+                || key.isKey(KeyCode.PAGE_UP) || key.isKey(KeyCode.PAGE_DOWN)
+                || key.isKey(KeyCode.HOME) || key.isKey(KeyCode.END);
     }
 
     private void submit(Object value) {
