@@ -1,7 +1,6 @@
 package io.gamov.jclaw.tui.tamboui;
 
 import dev.tamboui.style.Color;
-import dev.tamboui.text.Line;
 import dev.tamboui.toolkit.app.ToolkitRunner;
 import dev.tamboui.toolkit.element.Element;
 import dev.tamboui.toolkit.elements.Column;
@@ -38,17 +37,17 @@ import static dev.tamboui.toolkit.Toolkit.text;
  * thread and runs the agent on a worker. State mutations from the worker mark the UI
  * for repaint via {@link ToolkitRunner#runOnRenderThread(Runnable)}.
  *
- * <p>Diagnostics are appended to {@code /tmp/jclaw-tamboui.log} — if the screen is blank,
- * that file says why.
- *
- * <p>Built against TamboUI {@code 0.2.1-SNAPSHOT}; must be run from a real terminal (the
- * Gradle daemon has no TTY — use {@code scripts/run.sh}).
+ * <p>The CHAT and TRACE panes auto-follow the newest line (stickyScroll) and show a
+ * scrollbar when content overflows. Diagnostics are appended to
+ * {@code $TMPDIR/jclaw-tamboui.log}. Must run from a real terminal (the Gradle daemon
+ * has no TTY — use {@code scripts/run.sh}).
  */
 public final class TambouiUi implements JclawUi {
 
     private enum Mode { IDLE, REACTION, TEXT }
 
     private static final Path LOG = Path.of(System.getProperty("java.io.tmpdir"), "jclaw-tamboui.log");
+    private static final int WRAP = parseWrap();
 
     private final String title;
 
@@ -56,7 +55,6 @@ public final class TambouiUi implements JclawUi {
     // bottom as rows are appended. Rebuilding them every render would reset the scroll to top.
     private final dev.tamboui.toolkit.elements.ListElement<?> chatList = newLogList();
     private final dev.tamboui.toolkit.elements.ListElement<?> traceList = newLogList();
-    private volatile dev.tamboui.toolkit.elements.ListElement<?> scrollTarget = chatList;
     private final LinkedBlockingQueue<Object> answers = new LinkedBlockingQueue<>(1);
 
     private volatile ToolkitRunner runner;
@@ -85,7 +83,6 @@ public final class TambouiUi implements JclawUi {
         log("run() entered on thread " + Thread.currentThread().getName());
         try {
             runner = ToolkitRunner.create();
-            log("ToolkitRunner created");
             runner.eventRouter().addGlobalHandler(this::onEvent);
             runner.scheduleRepeating(this::tick, Duration.ofMillis(120));
 
@@ -103,20 +100,14 @@ public final class TambouiUi implements JclawUi {
             worker.setDaemon(true);
             worker.start();
 
-            log("entering render loop");
             runner.run(this::buildRoot);   // blocks on THIS thread until quit
             log("render loop returned");
         } catch (Throwable t) {
             log("run() failed: " + t);
             throw new IllegalStateException(
-                    "TamboUI shell failed to start (" + t + "). Re-run with JCLAW_UI=console. "
-                    + "See " + LOG, t);
+                    "TamboUI shell failed to start (" + t + "). Re-run with JCLAW_UI=console. See " + LOG, t);
         }
     }
-
-    // Wrap width (chars). Lines longer than this overflow the pane and trample borders,
-    // so we word-wrap and split on newlines before adding. Override with JCLAW_WRAP.
-    private static final int WRAP = parseWrap();
 
     // --- CHAT pane ---
 
@@ -130,7 +121,7 @@ public final class TambouiUi implements JclawUi {
 
     @Override
     public void pingPrivate(String text) {
-        append(chatList, "🔒 (private) " + text, Color.GRAY);
+        append(chatList, "🔒 (private) " + text, Color.LIGHT_MAGENTA);
     }
 
     // --- TRACE pane ---
@@ -149,12 +140,12 @@ public final class TambouiUi implements JclawUi {
 
     @Override
     public void traceTool(String toolName, String summary) {
-        append(traceList, "    └ " + toolName + " → " + summary, Color.GRAY);
+        append(traceList, "    └ " + toolName + " → " + summary, Color.LIGHT_CYAN);
     }
 
     @Override
     public void traceNote(String text) {
-        append(traceList, "  " + text, Color.DARK_GRAY);
+        append(traceList, "  " + text, Color.GRAY);
     }
 
     // --- PROMPT pane (the only input surface) ---
@@ -188,11 +179,9 @@ public final class TambouiUi implements JclawUi {
             if (busyDepth.getAndIncrement() == 0) {
                 busyVerb = VERBS[(int) (System.nanoTime() % VERBS.length)];
             }
-        } else {
-            if (busyDepth.decrementAndGet() <= 0) {
-                busyDepth.set(0);
-                currentSubtask = "";
-            }
+        } else if (busyDepth.decrementAndGet() <= 0) {
+            busyDepth.set(0);
+            currentSubtask = "";
         }
         nudge();
     }
@@ -205,10 +194,7 @@ public final class TambouiUi implements JclawUi {
         }
     }
 
-    /**
-     * Heartbeat: animate the spinner while busy. When idle we do NOT repaint, so a manual
-     * scroll-back isn't snapped back to the bottom by a forced re-render.
-     */
+    /** Heartbeat: animate the spinner while busy (no repaint when idle). */
     private void tick() {
         if (busyDepth.get() <= 0) {
             return;
@@ -223,14 +209,15 @@ public final class TambouiUi implements JclawUi {
     // --- rendering ---
 
     private Element buildRoot() {
-        boolean chatActive = scrollTarget == chatList;
-        boolean traceActive = scrollTarget == traceList;
+        Panel chatPanel = panel("CHAT", chatList);
+        chatPanel.rounded();
+        chatPanel.borderColor(Color.CYAN);
+        chatPanel.fill();
 
-        Panel chatPanel = panel(chatList);
-        styleScrollPane(chatPanel, "CHAT", chatActive, Color.CYAN, Color.LIGHT_CYAN);
-
-        Panel tracePanel = panel(traceList);
-        styleScrollPane(tracePanel, "TRACE", traceActive, Color.MAGENTA, Color.LIGHT_MAGENTA);
+        Panel tracePanel = panel("TRACE", traceList);
+        tracePanel.rounded();
+        tracePanel.borderColor(Color.MAGENTA);
+        tracePanel.fill();
 
         TextElement promptEl = text(promptDisplay());
         Panel promptPanel = panel("PROMPT", promptEl).rounded().length(3);
@@ -249,30 +236,11 @@ public final class TambouiUi implements JclawUi {
         }
 
         Column inner = column(chatPanel, tracePanel, promptPanel).spacing(0);
-        // Yellow outer frame = LC4J brand color (§7), with a help line along the bottom.
         Panel outer = panel(title, inner);
         outer.rounded();
-        outer.borderColor(Color.YELLOW);
-        outer.bottomTitle("Tab/←→ switch pane · ↑↓ PgUp/PgDn scroll · q quit");
+        outer.borderColor(Color.YELLOW);   // LC4J brand
+        outer.bottomTitle("y/n approve · q quit");
         return outer;
-    }
-
-    /**
-     * Style a scrollable pane. The active (scroll-target) pane gets a bold bright border and a
-     * full-color title with a ⇕ marker; inactive panes keep their colored border but their
-     * title is grayed.
-     */
-    private static void styleScrollPane(Panel panel, String titleText, boolean active, Color base, Color bright) {
-        if (active) {
-            panel.thick();            // bold border on the selected pane
-            panel.borderColor(bright);
-            panel.title(Line.from(titleText + "  ⇕").fg(bright).bold());
-        } else {
-            panel.rounded();
-            panel.borderColor(base);
-            panel.title(Line.from(titleText).fg(Color.GRAY));   // grayed title when not active
-        }
-        panel.fill();
     }
 
     private static dev.tamboui.toolkit.elements.ListElement<?> newLogList() {
@@ -280,7 +248,6 @@ public final class TambouiUi implements JclawUi {
         el.highlightSymbol("");   // no "> " marker on the newest row
         el.stickyScroll();        // pin to the bottom and keep following appended rows
         el.scrollbar();           // show a scrollbar when content overflows
-        // NOT focusable: making it focusable lets the framework eat Tab for focus traversal.
         return el;
     }
 
@@ -309,24 +276,6 @@ public final class TambouiUi implements JclawUi {
             stop();
             return dev.tamboui.toolkit.event.EventResult.HANDLED;
         }
-        // Switch which pane the scroll keys drive (CHAT <-> TRACE): Tab or Left/Right arrows.
-        // Tab may arrive as KeyCode.TAB or as a control char (codepoint 9).
-        if (key.isKey(KeyCode.TAB) || key.codePoint() == 9
-                || key.isKey(KeyCode.LEFT) || key.isKey(KeyCode.RIGHT)) {
-            scrollTarget = (scrollTarget == chatList) ? traceList : chatList;
-            log("switch -> scrollTarget=" + (scrollTarget == chatList ? "CHAT" : "TRACE"));
-            nudge();
-            return dev.tamboui.toolkit.event.EventResult.HANDLED;
-        }
-        // Manual scroll-back works in any mode (no inline cursor to fight over).
-        if (isScrollKey(key)) {
-            scrollTarget.handleKeyEvent(key, true);
-            nudge();
-            return dev.tamboui.toolkit.event.EventResult.HANDLED;
-        }
-        if (mode != Mode.IDLE) {
-            log("key in " + mode + ": code=" + key.code() + " cp=" + key.codePoint());
-        }
         switch (mode) {
             case REACTION -> {
                 if (key.isCharIgnoreCase('y')) submit(Reaction.THUMBS_UP);
@@ -336,7 +285,6 @@ public final class TambouiUi implements JclawUi {
             }
             case TEXT -> {
                 if (isEnter(key)) {
-                    log("submit TEXT: \"" + inputBuffer + "\"");
                     submit(inputBuffer);
                 } else if (isBackspace(key)) {
                     if (!inputBuffer.isEmpty()) inputBuffer = inputBuffer.substring(0, inputBuffer.length() - 1);
@@ -357,8 +305,7 @@ public final class TambouiUi implements JclawUi {
         }
     }
 
-    // Enter and Backspace arrive as KeyCode on some terminals and as control chars (CR/LF, DEL)
-    // on others — accept both so submit always works.
+    // Enter/Backspace may arrive as KeyCode or as control chars (CR/LF, DEL) depending on terminal.
     private static boolean isEnter(KeyEvent key) {
         return key.isKey(KeyCode.ENTER) || key.codePoint() == 13 || key.codePoint() == 10;
     }
@@ -369,12 +316,6 @@ public final class TambouiUi implements JclawUi {
 
     private static boolean isPrintable(KeyEvent key) {
         return key.code() == KeyCode.CHAR && key.codePoint() >= 32;
-    }
-
-    private static boolean isScrollKey(KeyEvent key) {
-        return key.isKey(KeyCode.UP) || key.isKey(KeyCode.DOWN)
-                || key.isKey(KeyCode.PAGE_UP) || key.isKey(KeyCode.PAGE_DOWN)
-                || key.isKey(KeyCode.HOME) || key.isKey(KeyCode.END);
     }
 
     private void submit(Object value) {
@@ -456,8 +397,7 @@ public final class TambouiUi implements JclawUi {
 
     private static int parseWrap() {
         try {
-            int w = Integer.parseInt(System.getenv().getOrDefault("JCLAW_WRAP", "88"));
-            return Math.max(20, w);
+            return Math.max(20, Integer.parseInt(System.getenv().getOrDefault("JCLAW_WRAP", "88")));
         } catch (NumberFormatException e) {
             return 88;
         }
