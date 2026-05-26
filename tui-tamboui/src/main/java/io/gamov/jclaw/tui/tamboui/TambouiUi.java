@@ -51,11 +51,11 @@ public final class TambouiUi implements JclawUi {
 
     private final String title;
 
-    // Persistent panes (NOT rebuilt each frame) so stickyScroll keeps following the bottom.
-    // Each pane remembers its rows' true colors and dims them to gray when it isn't active.
-    private final Pane chatPane = new Pane();
-    private final Pane tracePane = new Pane();
-    private volatile Pane scrollTarget = chatPane;
+    // Persistent list elements (NOT rebuilt each frame) so stickyScroll keeps following the
+    // bottom as rows are appended. Rebuilding them every render would reset the scroll to top.
+    private final dev.tamboui.toolkit.elements.ListElement<?> chatList = newLogList();
+    private final dev.tamboui.toolkit.elements.ListElement<?> traceList = newLogList();
+    private volatile dev.tamboui.toolkit.elements.ListElement<?> scrollTarget = chatList;
     private final LinkedBlockingQueue<Object> answers = new LinkedBlockingQueue<>(1);
 
     private volatile ToolkitRunner runner;
@@ -124,12 +124,12 @@ public final class TambouiUi implements JclawUi {
         Color color = "you".equals(role) ? Color.LIGHT_CYAN
                 : "j-claw".equals(role) ? Color.LIGHT_GREEN
                 : Color.WHITE;
-        chatPane.append(role + ": " + text, color);
+        append(chatList, role + ": " + text, color);
     }
 
     @Override
     public void pingPrivate(String text) {
-        chatPane.append("🔒 (private) " + text, Color.LIGHT_MAGENTA);
+        append(chatList, "🔒 (private) " + text, Color.GRAY);
     }
 
     // --- TRACE pane ---
@@ -137,23 +137,23 @@ public final class TambouiUi implements JclawUi {
     @Override
     public void traceSubtaskStart(String subtask, String model) {
         currentSubtask = subtask;
-        tracePane.append("▸ " + pad(subtask, 16) + " " + model + "   ⟳", Color.LIGHT_YELLOW);
+        append(traceList, "▸ " + pad(subtask, 16) + " " + model + "   ⟳", Color.LIGHT_YELLOW);
     }
 
     @Override
     public void traceSubtaskEnd(String subtask, double seconds, boolean ok) {
-        tracePane.append("  " + pad(subtask, 16) + String.format(" %4.1fs ", seconds) + (ok ? "✓" : "✗"),
+        append(traceList, "  " + pad(subtask, 16) + String.format(" %4.1fs ", seconds) + (ok ? "✓" : "✗"),
                 ok ? Color.GREEN : Color.LIGHT_RED);
     }
 
     @Override
     public void traceTool(String toolName, String summary) {
-        tracePane.append("    └ " + toolName + " → " + summary, Color.LIGHT_CYAN);
+        append(traceList, "    └ " + toolName + " → " + summary, Color.GRAY);
     }
 
     @Override
     public void traceNote(String text) {
-        tracePane.append("  " + text, Color.WHITE);
+        append(traceList, "  " + text, Color.DARK_GRAY);
     }
 
     // --- PROMPT pane (the only input surface) ---
@@ -222,15 +222,13 @@ public final class TambouiUi implements JclawUi {
     // --- rendering ---
 
     private Element buildRoot() {
-        boolean chatActive = scrollTarget == chatPane;
-        boolean traceActive = scrollTarget == tracePane;
-        chatPane.setActive(chatActive);
-        tracePane.setActive(traceActive);
+        boolean chatActive = scrollTarget == chatList;
+        boolean traceActive = scrollTarget == traceList;
 
-        Panel chatPanel = panel(chatActive ? "CHAT  ⇕" : "CHAT", chatPane.el);
+        Panel chatPanel = panel(chatActive ? "CHAT  ⇕" : "CHAT", chatList);
         styleScrollPane(chatPanel, chatActive, Color.CYAN, Color.LIGHT_CYAN);
 
-        Panel tracePanel = panel(traceActive ? "TRACE  ⇕" : "TRACE", tracePane.el);
+        Panel tracePanel = panel(traceActive ? "TRACE  ⇕" : "TRACE", traceList);
         styleScrollPane(tracePanel, traceActive, Color.MAGENTA, Color.LIGHT_MAGENTA);
 
         TextElement promptEl = text(promptDisplay());
@@ -306,13 +304,13 @@ public final class TambouiUi implements JclawUi {
         }
         // Tab switches which pane the scroll keys drive (CHAT <-> TRACE).
         if (key.isKey(KeyCode.TAB)) {
-            scrollTarget = (scrollTarget == chatPane) ? tracePane : chatPane;
+            scrollTarget = (scrollTarget == chatList) ? traceList : chatList;
             nudge();
             return dev.tamboui.toolkit.event.EventResult.HANDLED;
         }
         // Manual scroll-back works in any mode (no inline cursor to fight over).
         if (isScrollKey(key)) {
-            scrollTarget.el.handleKeyEvent(key, true);
+            scrollTarget.handleKeyEvent(key, true);
             nudge();
             return dev.tamboui.toolkit.event.EventResult.HANDLED;
         }
@@ -389,54 +387,25 @@ public final class TambouiUi implements JclawUi {
         }
     }
 
-    /**
-     * A scrollable log pane. Each row keeps its "true" color; when the pane isn't the active
-     * scroll target its rows are dimmed to gray, so the focused pane reads in full color.
-     */
-    private final class Pane {
-        final dev.tamboui.toolkit.elements.ListElement<?> el = newLogList();
-        private final List<TextElement> rows = new ArrayList<>();
-        private final List<Color> trueColors = new ArrayList<>();
-        private volatile boolean active;
-
-        /** Word-wrap and append colored rows (dimmed if this pane is inactive) on the render thread. */
-        void append(String content, Color color) {
-            List<String> wrapped = wrap(content, WRAP);
-            runOnRender(() -> {
-                for (String line : wrapped) {
-                    TextElement t = text(line);
-                    t.fg(active ? color : Color.DARK_GRAY);
-                    rows.add(t);
-                    trueColors.add(color);
-                    el.add(t);
+    /** Append {@code content} to a log list as colored, word-wrapped rows (on the render thread). */
+    private void append(dev.tamboui.toolkit.elements.ListElement<?> el, String content, Color color) {
+        List<String> rows = wrap(content, WRAP);
+        Runnable add = () -> {
+            for (String row : rows) {
+                TextElement t = text(row);
+                if (color != null) {
+                    t.fg(color);
                 }
-            });
-            nudge();
-        }
-
-        /** Full color when active, grayed when not. Recolors existing rows only on a change. */
-        void setActive(boolean a) {
-            if (a == active) {
-                return;
+                el.add(t);
             }
-            active = a;
-            runOnRender(() -> {
-                for (int i = 0; i < rows.size(); i++) {
-                    rows.get(i).fg(a ? trueColors.get(i) : Color.DARK_GRAY);
-                }
-            });
-            nudge();
-        }
-    }
-
-    /** Run on the render thread when the loop is up; otherwise inline (pre-start, single-threaded). */
-    private void runOnRender(Runnable r) {
-        ToolkitRunner rr = runner;
-        if (rr != null && rr.isRunning()) {
-            rr.runOnRenderThread(r);
+        };
+        ToolkitRunner r = runner;
+        if (r != null && r.isRunning()) {
+            r.runOnRenderThread(add);
         } else {
-            r.run();
+            add.run();   // before the loop starts (single-threaded); safe
         }
+        nudge();
     }
 
     /** Word-wrap {@code text} (honoring embedded newlines) to {@code width}, hard-breaking long words. */
