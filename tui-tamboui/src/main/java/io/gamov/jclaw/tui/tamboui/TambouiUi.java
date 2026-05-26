@@ -1,6 +1,7 @@
 package io.gamov.jclaw.tui.tamboui;
 
 import dev.tamboui.style.Color;
+import dev.tamboui.text.Line;
 import dev.tamboui.toolkit.app.ToolkitRunner;
 import dev.tamboui.toolkit.element.Element;
 import dev.tamboui.toolkit.elements.Column;
@@ -225,11 +226,11 @@ public final class TambouiUi implements JclawUi {
         boolean chatActive = scrollTarget == chatList;
         boolean traceActive = scrollTarget == traceList;
 
-        Panel chatPanel = panel(chatActive ? "CHAT  ⇕" : "CHAT", chatList);
-        styleScrollPane(chatPanel, chatActive, Color.CYAN, Color.LIGHT_CYAN);
+        Panel chatPanel = panel(chatList);
+        styleScrollPane(chatPanel, "CHAT", chatActive, Color.CYAN, Color.LIGHT_CYAN);
 
-        Panel tracePanel = panel(traceActive ? "TRACE  ⇕" : "TRACE", traceList);
-        styleScrollPane(tracePanel, traceActive, Color.MAGENTA, Color.LIGHT_MAGENTA);
+        Panel tracePanel = panel(traceList);
+        styleScrollPane(tracePanel, "TRACE", traceActive, Color.MAGENTA, Color.LIGHT_MAGENTA);
 
         TextElement promptEl = text(promptDisplay());
         Panel promptPanel = panel("PROMPT", promptEl).rounded().length(3);
@@ -256,14 +257,20 @@ public final class TambouiUi implements JclawUi {
         return outer;
     }
 
-    /** Color a scrollable pane and emphasize it (bright bold border) when it's the scroll target. */
-    private static void styleScrollPane(Panel panel, boolean active, Color base, Color bright) {
+    /**
+     * Style a scrollable pane. The active (scroll-target) pane gets a bold bright border and a
+     * full-color title with a ⇕ marker; inactive panes keep their colored border but their
+     * title is grayed.
+     */
+    private static void styleScrollPane(Panel panel, String titleText, boolean active, Color base, Color bright) {
         if (active) {
             panel.thick();            // bold border on the selected pane
             panel.borderColor(bright);
+            panel.title(Line.from(titleText + "  ⇕").fg(bright).bold());
         } else {
             panel.rounded();
             panel.borderColor(base);
+            panel.title(Line.from(titleText).fg(Color.GRAY));   // grayed title when not active
         }
         panel.fill();
     }
