@@ -7,6 +7,7 @@ import dev.tamboui.toolkit.element.Element;
 import dev.tamboui.toolkit.elements.Column;
 import dev.tamboui.toolkit.elements.Panel;
 import dev.tamboui.toolkit.elements.TextElement;
+import dev.tamboui.tui.TuiConfig;
 import dev.tamboui.tui.event.Event;
 import dev.tamboui.tui.event.KeyCode;
 import dev.tamboui.tui.event.KeyEvent;
@@ -33,30 +34,32 @@ import static dev.tamboui.toolkit.Toolkit.text;
  * (LC4J) header, {@code y}=👍 / {@code n}=👎 reactions. Loaded reflectively by
  * {@code UiFactory} when {@code JCLAW_UI=tamboui}.
  *
- * <p><b>Threading:</b> the TamboUI render loop must own the thread it's started on, so
- * {@link #run(Runnable)} drives {@code ToolkitRunner.run(...)} on the calling (main)
- * thread and runs the agent on a worker. State mutations from the worker mark the UI
- * for repaint via {@link ToolkitRunner#runOnRenderThread(Runnable)}.
+ * <p>Scroll &amp; focus follow the TamboUI rules from the {@code jbaruch/tamboui} tile:
+ * <ul>
+ *   <li><b>persistent-stateful-elements</b>: the CHAT/TRACE {@code ListElement}s are fields,
+ *       reused across renders, so stickyScroll/selection survive.</li>
+ *   <li><b>enable-mouse-capture-when-scrollable</b>: the runner is created with
+ *       {@code mouseCapture(true)} so the wheel reaches the lists' built-in scroll handling.</li>
+ *   <li><b>focusable-needs-id</b>: each list is {@code .id(...).focusable()} so the focus
+ *       manager registers it; <b>Tab</b> cycles focus and arrows/PgUp/PgDn scroll the focused
+ *       pane (handled by the framework — we don't route keys manually).</li>
+ * </ul>
  *
- * <p>Diagnostics are appended to {@code /tmp/jclaw-tamboui.log} — if the screen is blank,
- * that file says why.
- *
- * <p>Built against TamboUI {@code 0.2.1-SNAPSHOT}; must be run from a real terminal (the
- * Gradle daemon has no TTY — use {@code scripts/run.sh}).
+ * <p>Must run from a real terminal (the Gradle daemon has no TTY — use {@code scripts/run.sh}).
+ * Diagnostics: {@code $TMPDIR/jclaw-tamboui.log}.
  */
 public final class TambouiUi implements JclawUi {
 
     private enum Mode { IDLE, REACTION, TEXT }
 
     private static final Path LOG = Path.of(System.getProperty("java.io.tmpdir"), "jclaw-tamboui.log");
+    private static final int WRAP = parseWrap();
 
     private final String title;
 
-    // Persistent list elements (NOT rebuilt each frame) so stickyScroll keeps following the
-    // bottom as rows are appended. Rebuilding them every render would reset the scroll to top.
-    private final dev.tamboui.toolkit.elements.ListElement<?> chatList = newLogList();
-    private final dev.tamboui.toolkit.elements.ListElement<?> traceList = newLogList();
-    private volatile dev.tamboui.toolkit.elements.ListElement<?> scrollTarget = chatList;
+    // Persistent, focusable list elements (rule: persistent-stateful-elements + focusable-needs-id).
+    private final dev.tamboui.toolkit.elements.ListElement<?> chatList = newLogList("chat");
+    private final dev.tamboui.toolkit.elements.ListElement<?> traceList = newLogList("trace");
     private final LinkedBlockingQueue<Object> answers = new LinkedBlockingQueue<>(1);
 
     private volatile ToolkitRunner runner;
@@ -84,10 +87,20 @@ public final class TambouiUi implements JclawUi {
     public void run(Runnable agentTask) {
         log("run() entered on thread " + Thread.currentThread().getName());
         try {
-            runner = ToolkitRunner.create();
-            log("ToolkitRunner created");
+            // mouseCapture(true): without it the wheel never reaches ListElement.handleMouseEvent.
+            runner = ToolkitRunner.create(TuiConfig.builder().mouseCapture(true).build());
             runner.eventRouter().addGlobalHandler(this::onEvent);
             runner.scheduleRepeating(this::tick, Duration.ofMillis(120));
+            // Give CHAT the initial keyboard focus once the first render has registered it.
+            runner.schedule(() -> runner.runOnRenderThread(() -> {
+                try {
+                    if (isBlank(runner.focusManager().focusedId())) {
+                        runner.focusManager().setFocus("chat");
+                    }
+                } catch (Exception ignored) {
+                    // focus is best-effort; Tab still works
+                }
+            }), Duration.ofMillis(200));
 
             Thread worker = new Thread(() -> {
                 try {
@@ -103,20 +116,14 @@ public final class TambouiUi implements JclawUi {
             worker.setDaemon(true);
             worker.start();
 
-            log("entering render loop");
             runner.run(this::buildRoot);   // blocks on THIS thread until quit
             log("render loop returned");
         } catch (Throwable t) {
             log("run() failed: " + t);
             throw new IllegalStateException(
-                    "TamboUI shell failed to start (" + t + "). Re-run with JCLAW_UI=console. "
-                    + "See " + LOG, t);
+                    "TamboUI shell failed to start (" + t + "). Re-run with JCLAW_UI=console. See " + LOG, t);
         }
     }
-
-    // Wrap width (chars). Lines longer than this overflow the pane and trample borders,
-    // so we word-wrap and split on newlines before adding. Override with JCLAW_WRAP.
-    private static final int WRAP = parseWrap();
 
     // --- CHAT pane ---
 
@@ -130,10 +137,10 @@ public final class TambouiUi implements JclawUi {
 
     @Override
     public void pingPrivate(String text) {
-        append(chatList, "🔒 (private) " + text, Color.GRAY);
+        append(chatList, "🔒 (private) " + text, Color.LIGHT_MAGENTA);
     }
 
-    // --- TRACE pane ---
+    // --- TRACE pane (projector-safe colors: saturated primaries, no gray fg) ---
 
     @Override
     public void traceSubtaskStart(String subtask, String model) {
@@ -149,12 +156,12 @@ public final class TambouiUi implements JclawUi {
 
     @Override
     public void traceTool(String toolName, String summary) {
-        append(traceList, "    └ " + toolName + " → " + summary, Color.GRAY);
+        append(traceList, "    └ " + toolName + " → " + summary, Color.LIGHT_CYAN);
     }
 
     @Override
     public void traceNote(String text) {
-        append(traceList, "  " + text, Color.DARK_GRAY);
+        append(traceList, "  " + text, Color.LIGHT_BLUE);
     }
 
     // --- PROMPT pane (the only input surface) ---
@@ -188,11 +195,9 @@ public final class TambouiUi implements JclawUi {
             if (busyDepth.getAndIncrement() == 0) {
                 busyVerb = VERBS[(int) (System.nanoTime() % VERBS.length)];
             }
-        } else {
-            if (busyDepth.decrementAndGet() <= 0) {
-                busyDepth.set(0);
-                currentSubtask = "";
-            }
+        } else if (busyDepth.decrementAndGet() <= 0) {
+            busyDepth.set(0);
+            currentSubtask = "";
         }
         nudge();
     }
@@ -205,10 +210,7 @@ public final class TambouiUi implements JclawUi {
         }
     }
 
-    /**
-     * Heartbeat: animate the spinner while busy. When idle we do NOT repaint, so a manual
-     * scroll-back isn't snapped back to the bottom by a forced re-render.
-     */
+    /** Heartbeat: animate the spinner while busy (no repaint when idle, so a scroll-back holds). */
     private void tick() {
         if (busyDepth.get() <= 0) {
             return;
@@ -223,8 +225,16 @@ public final class TambouiUi implements JclawUi {
     // --- rendering ---
 
     private Element buildRoot() {
-        boolean chatActive = scrollTarget == chatList;
-        boolean traceActive = scrollTarget == traceList;
+        String focused = "chat";
+        ToolkitRunner r = runner;
+        if (r != null) {
+            String f = r.focusManager().focusedId();
+            if (!isBlank(f)) {
+                focused = f;
+            }
+        }
+        boolean chatActive = "chat".equals(focused);
+        boolean traceActive = "trace".equals(focused);
 
         Panel chatPanel = panel(chatList);
         styleScrollPane(chatPanel, "CHAT", chatActive, Color.CYAN, Color.LIGHT_CYAN);
@@ -240,47 +250,40 @@ public final class TambouiUi implements JclawUi {
         } else if (busyDepth.get() > 0) {
             promptEl.cyan();
             promptPanel.borderColor(Color.LIGHT_BLUE);
-        } else if (mode == Mode.TEXT) {
-            promptEl.white();
-            promptPanel.borderColor(Color.GREEN);
         } else {
-            promptEl.gray();
+            promptEl.white();
             promptPanel.borderColor(Color.GREEN);
         }
 
         Column inner = column(chatPanel, tracePanel, promptPanel).spacing(0);
-        // Yellow outer frame = LC4J brand color (§7), with a help line along the bottom.
         Panel outer = panel(title, inner);
         outer.rounded();
-        outer.borderColor(Color.YELLOW);
-        outer.bottomTitle("Tab/←→ switch pane · ↑↓ PgUp/PgDn scroll · q quit");
+        outer.borderColor(Color.YELLOW);   // LC4J brand
+        outer.bottomTitle("Tab switch pane · ↑↓ PgUp/PgDn / wheel scroll · y/n approve · q quit");
         return outer;
     }
 
-    /**
-     * Style a scrollable pane. The active (scroll-target) pane gets a bold bright border and a
-     * full-color title with a ⇕ marker; inactive panes keep their colored border but their
-     * title is grayed.
-     */
+    /** Active (focused) pane: bold bright border + full-color title with ⇕; inactive: grayed title. */
     private static void styleScrollPane(Panel panel, String titleText, boolean active, Color base, Color bright) {
         if (active) {
-            panel.thick();            // bold border on the selected pane
+            panel.thick();
             panel.borderColor(bright);
             panel.title(Line.from(titleText + "  ⇕").fg(bright).bold());
         } else {
             panel.rounded();
             panel.borderColor(base);
-            panel.title(Line.from(titleText).fg(Color.GRAY));   // grayed title when not active
+            panel.title(Line.from(titleText).fg(Color.GRAY));
         }
         panel.fill();
     }
 
-    private static dev.tamboui.toolkit.elements.ListElement<?> newLogList() {
+    private static dev.tamboui.toolkit.elements.ListElement<?> newLogList(String id) {
         var el = list();
+        el.id(id);                // rule: focusable-needs-id (paired with focusable below)
+        el.focusable();           // Tab focus + keyboard scroll routing
         el.highlightSymbol("");   // no "> " marker on the newest row
         el.stickyScroll();        // pin to the bottom and keep following appended rows
         el.scrollbar();           // show a scrollbar when content overflows
-        // NOT focusable: making it focusable lets the framework eat Tab for focus traversal.
         return el;
     }
 
@@ -300,52 +303,45 @@ public final class TambouiUi implements JclawUi {
     }
 
     // --- event handling ---
+    // We only capture what the prompt needs; everything else (Tab focus, arrow/PgUp scroll,
+    // mouse wheel) is left UNHANDLED so the framework routes it to the focused list.
 
     private dev.tamboui.toolkit.event.EventResult onEvent(Event event) {
         if (!(event instanceof KeyEvent key)) {
-            return dev.tamboui.toolkit.event.EventResult.UNHANDLED;
+            return dev.tamboui.toolkit.event.EventResult.UNHANDLED;   // mouse → framework (wheel scroll)
         }
         if (key.isCtrlC()) {
             stop();
             return dev.tamboui.toolkit.event.EventResult.HANDLED;
         }
-        // Switch which pane the scroll keys drive (CHAT <-> TRACE): Tab or Left/Right arrows.
-        // Tab may arrive as KeyCode.TAB or as a control char (codepoint 9).
-        if (key.isKey(KeyCode.TAB) || key.codePoint() == 9
-                || key.isKey(KeyCode.LEFT) || key.isKey(KeyCode.RIGHT)) {
-            scrollTarget = (scrollTarget == chatList) ? traceList : chatList;
-            log("switch -> scrollTarget=" + (scrollTarget == chatList ? "CHAT" : "TRACE"));
-            nudge();
-            return dev.tamboui.toolkit.event.EventResult.HANDLED;
-        }
-        // Manual scroll-back works in any mode (no inline cursor to fight over).
-        if (isScrollKey(key)) {
-            scrollTarget.handleKeyEvent(key, true);
-            nudge();
-            return dev.tamboui.toolkit.event.EventResult.HANDLED;
-        }
-        if (mode != Mode.IDLE) {
-            log("key in " + mode + ": code=" + key.code() + " cp=" + key.codePoint());
-        }
         switch (mode) {
             case REACTION -> {
-                if (key.isCharIgnoreCase('y')) submit(Reaction.THUMBS_UP);
-                else if (key.isCharIgnoreCase('n')) submit(Reaction.THUMBS_DOWN);
-                else if (isEnter(key)) submit(Reaction.THUMBS_UP);   // Enter = approve
-                return dev.tamboui.toolkit.event.EventResult.HANDLED;
+                if (key.isCharIgnoreCase('y')) {
+                    submit(Reaction.THUMBS_UP);
+                    return dev.tamboui.toolkit.event.EventResult.HANDLED;
+                }
+                if (key.isCharIgnoreCase('n') || isEnter(key)) {
+                    submit(key.isCharIgnoreCase('n') ? Reaction.THUMBS_DOWN : Reaction.THUMBS_UP);
+                    return dev.tamboui.toolkit.event.EventResult.HANDLED;
+                }
+                return dev.tamboui.toolkit.event.EventResult.UNHANDLED;   // arrows scroll the focused pane
             }
             case TEXT -> {
                 if (isEnter(key)) {
-                    log("submit TEXT: \"" + inputBuffer + "\"");
                     submit(inputBuffer);
-                } else if (isBackspace(key)) {
+                    return dev.tamboui.toolkit.event.EventResult.HANDLED;
+                }
+                if (isBackspace(key)) {
                     if (!inputBuffer.isEmpty()) inputBuffer = inputBuffer.substring(0, inputBuffer.length() - 1);
                     nudge();
-                } else if (isPrintable(key)) {
+                    return dev.tamboui.toolkit.event.EventResult.HANDLED;
+                }
+                if (isPrintable(key)) {
                     inputBuffer += key.character();
                     nudge();
+                    return dev.tamboui.toolkit.event.EventResult.HANDLED;
                 }
-                return dev.tamboui.toolkit.event.EventResult.HANDLED;
+                return dev.tamboui.toolkit.event.EventResult.UNHANDLED;   // Tab/arrows → focus + scroll
             }
             default -> {
                 if (key.isCharIgnoreCase('q')) {
@@ -357,8 +353,7 @@ public final class TambouiUi implements JclawUi {
         }
     }
 
-    // Enter and Backspace arrive as KeyCode on some terminals and as control chars (CR/LF, DEL)
-    // on others — accept both so submit always works.
+    // Enter/Backspace may arrive as KeyCode or as control chars (CR/LF, DEL) depending on terminal.
     private static boolean isEnter(KeyEvent key) {
         return key.isKey(KeyCode.ENTER) || key.codePoint() == 13 || key.codePoint() == 10;
     }
@@ -369,12 +364,6 @@ public final class TambouiUi implements JclawUi {
 
     private static boolean isPrintable(KeyEvent key) {
         return key.code() == KeyCode.CHAR && key.codePoint() >= 32;
-    }
-
-    private static boolean isScrollKey(KeyEvent key) {
-        return key.isKey(KeyCode.UP) || key.isKey(KeyCode.DOWN)
-                || key.isKey(KeyCode.PAGE_UP) || key.isKey(KeyCode.PAGE_DOWN)
-                || key.isKey(KeyCode.HOME) || key.isKey(KeyCode.END);
     }
 
     private void submit(Object value) {
@@ -454,10 +443,13 @@ public final class TambouiUi implements JclawUi {
         return out;
     }
 
+    private static boolean isBlank(String s) {
+        return s == null || s.isBlank();
+    }
+
     private static int parseWrap() {
         try {
-            int w = Integer.parseInt(System.getenv().getOrDefault("JCLAW_WRAP", "88"));
-            return Math.max(20, w);
+            return Math.max(20, Integer.parseInt(System.getenv().getOrDefault("JCLAW_WRAP", "88")));
         } catch (NumberFormatException e) {
             return 88;
         }
