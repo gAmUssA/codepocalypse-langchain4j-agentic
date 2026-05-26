@@ -16,13 +16,16 @@ import java.util.UUID;
 @Singleton
 public class CalendarTools {
 
-    /** Canned calendar — byte-for-byte the §2.1 payload. */
+    // The calendar shows WHICH past dinners were declined, but NOT the excuse used — that is
+    // memory's job (searchPriorExcuses). Exposing declineReason here would leak prior excuses
+    // through readCalendar and defeat Round 2's "no memory" point. (Deviates from §2.1, which
+    // listed declineReason; the prior-excuse data lives only in memory now.)
     private static final String CANNED_CALENDAR = """
             [
               { "id": "jnation-2026-dinner",  "title": "JNation Speaker Dinner",    "start": "2026-05-26T20:00:00+01:00", "organizer": "Roberto Cortez",   "declined": false },
-              { "id": "jnation-2025-dinner",  "title": "JNation Speaker Dinner",    "start": "2025-06-19T20:00:00+01:00", "organizer": "Roberto Cortez",   "declined": true,  "declineReason": "EMERGENCY_MEETING" },
-              { "id": "devoxx-2025-dinner",   "title": "Devoxx BE Speaker Dinner",  "start": "2025-10-09T20:00:00+02:00", "organizer": "Stephan Janssen",  "declined": true,  "declineReason": "FAMILY_OBLIGATION" },
-              { "id": "spring-io-2026-dinner","title": "Spring I/O Speaker Dinner", "start": "2026-04-15T20:00:00+02:00", "organizer": "Sergi Almar",      "declined": true,  "declineReason": "HOTEL_ISSUE" }
+              { "id": "jnation-2025-dinner",  "title": "JNation Speaker Dinner",    "start": "2025-06-19T20:00:00+01:00", "organizer": "Roberto Cortez",   "declined": true },
+              { "id": "devoxx-2025-dinner",   "title": "Devoxx BE Speaker Dinner",  "start": "2025-10-09T20:00:00+02:00", "organizer": "Stephan Janssen",  "declined": true },
+              { "id": "spring-io-2026-dinner","title": "Spring I/O Speaker Dinner", "start": "2026-04-15T20:00:00+02:00", "organizer": "Sergi Almar",      "declined": true }
             ]""";
 
     private final List<String> createdEvents = new ArrayList<>();
