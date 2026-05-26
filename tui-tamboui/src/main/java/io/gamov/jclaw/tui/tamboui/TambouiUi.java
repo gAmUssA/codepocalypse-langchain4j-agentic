@@ -121,12 +121,15 @@ public final class TambouiUi implements JclawUi {
 
     @Override
     public void chat(String role, String text) {
-        append(chatList, role + ": " + text);
+        Color color = "you".equals(role) ? Color.LIGHT_CYAN
+                : "j-claw".equals(role) ? Color.LIGHT_GREEN
+                : Color.WHITE;
+        append(chatList, role + ": " + text, color);
     }
 
     @Override
     public void pingPrivate(String text) {
-        append(chatList, "🔒 (private) " + text);
+        append(chatList, "🔒 (private) " + text, Color.GRAY);
     }
 
     // --- TRACE pane ---
@@ -134,22 +137,23 @@ public final class TambouiUi implements JclawUi {
     @Override
     public void traceSubtaskStart(String subtask, String model) {
         currentSubtask = subtask;
-        append(traceList, "▸ " + pad(subtask, 16) + " " + model + "   ⟳");
+        append(traceList, "▸ " + pad(subtask, 16) + " " + model + "   ⟳", Color.LIGHT_YELLOW);
     }
 
     @Override
     public void traceSubtaskEnd(String subtask, double seconds, boolean ok) {
-        append(traceList, "  " + pad(subtask, 16) + String.format(" %4.1fs ", seconds) + (ok ? "✓" : "✗"));
+        append(traceList, "  " + pad(subtask, 16) + String.format(" %4.1fs ", seconds) + (ok ? "✓" : "✗"),
+                ok ? Color.GREEN : Color.LIGHT_RED);
     }
 
     @Override
     public void traceTool(String toolName, String summary) {
-        append(traceList, "    └ " + toolName + " → " + summary);
+        append(traceList, "    └ " + toolName + " → " + summary, Color.GRAY);
     }
 
     @Override
     public void traceNote(String text) {
-        append(traceList, "  " + text);
+        append(traceList, "  " + text, Color.DARK_GRAY);
     }
 
     // --- PROMPT pane (the only input surface) ---
@@ -252,10 +256,10 @@ public final class TambouiUi implements JclawUi {
         return outer;
     }
 
-    /** Color a scrollable pane and emphasize it (bright double border) when it's the scroll target. */
+    /** Color a scrollable pane and emphasize it (bright bold border) when it's the scroll target. */
     private static void styleScrollPane(Panel panel, boolean active, Color base, Color bright) {
         if (active) {
-            panel.doubleBorder();
+            panel.thick();            // bold border on the selected pane
             panel.borderColor(bright);
         } else {
             panel.rounded();
@@ -383,10 +387,18 @@ public final class TambouiUi implements JclawUi {
         }
     }
 
-    /** Append {@code text} to a log list: word-wrap it, then add the rows on the render thread. */
-    private void append(dev.tamboui.toolkit.elements.ListElement<?> el, String text) {
-        List<String> rows = wrap(text, WRAP);
-        Runnable add = () -> rows.forEach(el::add);
+    /** Append {@code content} to a log list as colored, word-wrapped rows (on the render thread). */
+    private void append(dev.tamboui.toolkit.elements.ListElement<?> el, String content, Color color) {
+        List<String> rows = wrap(content, WRAP);
+        Runnable add = () -> {
+            for (String row : rows) {
+                TextElement t = text(row);
+                if (color != null) {
+                    t.fg(color);
+                }
+                el.add(t);
+            }
+        };
         ToolkitRunner r = runner;
         if (r != null && r.isRunning()) {
             r.runOnRenderThread(add);
