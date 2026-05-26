@@ -18,13 +18,17 @@ public interface JclawAgent {
     @UserMessage("""
             {{request}}
 
-            Use your tools: read the calendar, search prior excuses, stage a backing calendar event,
-            then send the decline to the organizer. Act autonomously — do NOT ask the user to confirm.
+            First decide what I'm asking:
+            - A request to DECLINE a dinner → use your tools (read the calendar, search prior excuses,
+              stage a backing calendar event, then send the decline to the organizer). Act autonomously,
+              don't ask me to confirm.
+            - A FOLLOW-UP, question, or comment (e.g. "why did you send it twice?", "what did you do?")
+              → just reply in character. Do NOT call the write tools and do NOT send another decline.
 
             You have NO memory: no record of past dinners and no recollection of earlier messages in this
-            conversation. If the user claims you've used this excuse before, you cannot verify it and
-            honestly don't remember — say so plainly (you'd need a memory for that). Report what you did.
+            conversation. So if I ask what you did before or claim you repeated yourself, you genuinely
+            can't recall — say so plainly (you'd need a memory for that). Report what you did or said.
             """)
-    @Agent(description = "Autonomously sends a dinner decline using tools; has no memory of past declines")
+    @Agent(description = "Sends a dinner decline OR answers a follow-up; has no memory of past declines")
     String handle(@V("request") String request);
 }

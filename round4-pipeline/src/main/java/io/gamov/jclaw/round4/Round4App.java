@@ -64,10 +64,12 @@ public final class Round4App {
 
         // Per-phase model labels for the trace pane.
         Map<String, String> modelLabels = Map.of(
+                "requestRouter", "gpt-4o-mini",
                 "identifyDecline", "gpt-4o-mini",
                 "deployDecline", "claude-sonnet-4-5",
                 "verifyDecline", "o3",
-                "refineDecline", "claude-sonnet-4-5");
+                "refineDecline", "claude-sonnet-4-5",
+                "chatResponder", "claude-sonnet-4-5");
 
         AgentMonitor monitor = new AgentMonitor();
         TuiTraceListener trace = new TuiTraceListener(ui, name -> modelLabels.getOrDefault(name, ""));
@@ -117,20 +119,57 @@ public final class Round4App {
                 .outputKey("deployment")
                 .build();
 
+        // Input classifier (LLM as judge) on a fast/cheap model — its verdict drives the route.
+        var router = AgenticServices.agentBuilder(RequestRouter.class)
+                .chatModel(Models.classify())
+                .name("requestRouter")
+                .outputKey("category")
+                .build();
+
+        // FOLLOWUP branch: answer conversationally from memory + read tools; never sends a decline.
+        var chatResponder = AgenticServices.agentBuilder(ChatResponder.class)
+                .chatModel(Models.chat())
+                .chatMemory(conversation.load(30, 10))   // recall past sessions
+                .tools(readTools)
+                .maxSequentialToolsInvocations(10)
+                .name("chatResponder")
+                .outputKey("reply")
+                .build();
+
         // Bridges the typed critic feedback into the scope so the refiner can read @V("feedback").
         // Also captures the DeclineRequest so we can deliver to the right event after approval.
+        // conditionalBuilder doesn't propagate the activated branch's output through invoke(), so we
+        // capture what we need from the agents' outputs via this listener and branch on it afterwards.
         AtomicReference<DeclineRequest> request = new AtomicReference<>();
+        AtomicReference<RequestCategory> category = new AtomicReference<>(RequestCategory.UNKNOWN);
+        AtomicReference<String> reply = new AtomicReference<>();
+        AtomicReference<DeclineDeployment> deployment = new AtomicReference<>();
         AgentListener feedbackBridge = new AgentListener() {
             @Override
             public void afterAgentInvocation(AgentResponse response) {
-                if ("identifyDecline".equals(response.agentName())
-                        && response.output() instanceof DeclineRequest dr) {
-                    request.set(dr);
-                }
-                if ("verifyDecline".equals(response.agentName())
-                        && response.output() instanceof CriticResult<?> cr) {
-                    response.agenticScope().writeState("feedback",
-                            cr.feedback() == null ? "Pick a fresher, more believable flavor." : cr.feedback());
+                switch (response.agentName()) {
+                    case "requestRouter" -> {
+                        if (response.output() instanceof RequestCategory rc) {
+                            category.set(rc);
+                            ui.traceNote("route → " + rc);   // show the classifier decision
+                        }
+                    }
+                    case "identifyDecline" -> {
+                        if (response.output() instanceof DeclineRequest dr) request.set(dr);
+                    }
+                    case "deployDecline", "refineDecline" -> {
+                        if (response.output() instanceof DeclineDeployment dd) deployment.set(dd);
+                    }
+                    case "verifyDecline" -> {
+                        if (response.output() instanceof CriticResult<?> cr) {
+                            response.agenticScope().writeState("feedback", cr.feedback() == null
+                                    ? "Pick a fresher, more believable flavor." : cr.feedback());
+                        }
+                    }
+                    case "chatResponder" -> {
+                        if (response.output() instanceof String s) reply.set(s);
+                    }
+                    default -> { }
                 }
             }
             @Override
@@ -147,16 +186,29 @@ public final class Round4App {
                         scope.readState("criticResult", CriticResult.<DeclineDeployment>pending()).successful())
                 .build();
 
-        // The full system: identify → deploy → (verify/refine loop). Output is the TYPED deployment.
+        // The four-phase pipeline = the DECLINE branch: identify → deploy → (verify/refine loop).
         // NOTE on the typed payload: CriticResult<T> routes on its scalar fields
-        // (successful/feedback/tier), which deserialize cleanly. Its generic `input` field,
-        // however, comes back as a Map (the type parameter is erased during structured-output
-        // parsing), so we emit the scope's concrete `deployment` — a real DeclineDeployment
-        // produced by the deployer/refiner — as the system output.
-        UntypedAgent jclaw = AgenticServices.sequenceBuilder()
+        // (successful/feedback/tier), which deserialize cleanly. Its generic `input` field, however,
+        // comes back as a Map (the type parameter is erased during structured-output parsing), so we
+        // emit the scope's concrete `deployment` — a real DeclineDeployment — as the branch output.
+        UntypedAgent declinePipeline = AgenticServices.sequenceBuilder()
                 .subAgents(identifier, deployer, verifyRefineLoop)
                 .outputKey("deployment")
                 .output(scope -> scope.readState("deployment"))
+                .build();
+
+        // Conditional workflow: route on the classifier's verdict. DECLINE runs the pipeline;
+        // anything else (FOLLOWUP/UNKNOWN — no side effects) goes to the chat responder.
+        UntypedAgent routed = AgenticServices.conditionalBuilder()
+                .subAgents(scope -> scope.readState("category", RequestCategory.UNKNOWN) == RequestCategory.DECLINE,
+                        declinePipeline)
+                .subAgents(scope -> scope.readState("category", RequestCategory.UNKNOWN) != RequestCategory.DECLINE,
+                        chatResponder)
+                .build();
+
+        // Top system: classify, then route. The listeners observe the whole tree.
+        UntypedAgent jclaw = AgenticServices.sequenceBuilder()
+                .subAgents(router, routed)
                 .listener(trace)
                 .listener(monitor)
                 .listener(feedbackBridge)
@@ -172,28 +224,39 @@ public final class Round4App {
                 }
                 while (ask != null && !ask.isBlank()) {
                     ui.chat("you", ask);
+                    category.set(RequestCategory.UNKNOWN);
+                    reply.set(null);
+                    deployment.set(null);
 
-                    DeclineDeployment decision = (DeclineDeployment) jclaw.invoke(Map.of("request", ask));
+                    jclaw.invoke(Map.of("request", ask));
 
-                    ui.chat("j-claw", "Approved decline — flavor " + decision.flavor()
-                            + ", backed by calendar event " + decision.fakeCalendarEventId());
-                    ui.chat("j-claw", "Message to organizer: " + decision.messageToOrganizer());
-                    ui.chat("j-claw", "Hallway script: " + decision.hallwayScript());
+                    DeclineDeployment decision = deployment.get();
+                    if (category.get() == RequestCategory.DECLINE && decision != null) {
+                        ui.chat("j-claw", "Approved decline — flavor " + decision.flavor()
+                                + ", backed by calendar event " + decision.fakeCalendarEventId());
+                        ui.chat("j-claw", "Message to organizer: " + decision.messageToOrganizer());
+                        ui.chat("j-claw", "Hallway script: " + decision.hallwayScript());
 
-                    // Deliver it (real consequence, after the human 👍). The verifier had no write tools.
-                    DeclineRequest dr = request.get();
-                    String declineEventId = dr != null ? dr.eventId() : "jnation-2026-dinner";
-                    String receipt = writeTools.sendDeclineToOrganizer(declineEventId, decision.messageToOrganizer());
-                    ui.chat("j-claw", "Delivered: " + receipt);
+                        // Deliver it (real consequence, after the human 👍). Verifier had no write tools.
+                        DeclineRequest dr = request.get();
+                        String declineEventId = dr != null ? dr.eventId() : "jnation-2026-dinner";
+                        String receipt = writeTools.sendDeclineToOrganizer(declineEventId, decision.messageToOrganizer());
+                        ui.chat("j-claw", "Delivered: " + receipt);
 
-                    // Persist the exchange so a future session recalls this decline (§6).
-                    conversation.record(ask, "Declined " + declineEventId + " with a "
-                            + decision.flavor() + " excuse: " + decision.messageToOrganizer());
+                        // Persist the exchange so a future session recalls this decline (§6).
+                        conversation.record(ask, "Declined " + declineEventId + " with a "
+                                + decision.flavor() + " excuse: " + decision.messageToOrganizer());
 
-                    // LC4J observability reveal: write the invocation tree + timings + token usage.
-                    Path report = Path.of("round4-run.html");
-                    HtmlReportGenerator.generateReport(monitor, jclaw, report);
-                    ui.traceNote("invocation report → " + report.toAbsolutePath());
+                        // LC4J observability reveal: invocation tree + timings + token usage.
+                        Path report = Path.of("round4-run.html");
+                        HtmlReportGenerator.generateReport(monitor, jclaw, report);
+                        ui.traceNote("invocation report → " + report.toAbsolutePath());
+                    } else {
+                        // FOLLOWUP / UNKNOWN: conversational answer, no pipeline, no delivery.
+                        String answer = reply.get() != null ? reply.get() : "(no reply)";
+                        ui.chat("j-claw", answer);
+                        conversation.record(ask, answer);
+                    }
 
                     ask = ui.askUser("Anything else? (blank to quit)");
                 }

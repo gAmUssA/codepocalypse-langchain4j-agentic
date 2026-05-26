@@ -55,6 +55,15 @@ public final class Models {
         return byName(env("JCLAW_MODEL_CHAT", "claude-sonnet-4-5"));
     }
 
+    /**
+     * Fast, cheap input classifier (Round 4 request router). A one-shot intent classifier wants
+     * the non-reasoning tier — default gpt-4o-mini; override with {@code JCLAW_MODEL_CLASSIFY}
+     * (e.g. {@code o4-mini}) if you want an o-series mini.
+     */
+    public static ChatModel classify() {
+        return byName(env("JCLAW_MODEL_CLASSIFY", "gpt-4o-mini"));
+    }
+
     /** A cheap fallback to hot-swap on a 429 (gotchas §10). */
     public static ChatModel fallback() {
         return byName("gpt-4o-mini");
