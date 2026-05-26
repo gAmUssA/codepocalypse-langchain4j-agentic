@@ -17,9 +17,9 @@ public interface JclawAgent {
             {{request}}
 
             Use your tools: read the calendar, check prior excuses (you have a memory now — use it to
-            avoid repeating a flavor you've used before), stage a backing calendar event, ask the user
-            to confirm, then send the decline to the organizer. Report what you did.
+            avoid repeating a flavor you've used before), stage a backing calendar event, then send the
+            decline to the organizer. Act autonomously — do not ask the user to confirm. Report what you did.
             """)
-    @Agent(description = "Drafts, stages, confirms, and sends a fresh dinner decline using tools and memory")
+    @Agent(description = "Autonomously drafts, stages, and sends a fresh dinner decline using tools and memory")
     String handle(@V("request") String request);
 }

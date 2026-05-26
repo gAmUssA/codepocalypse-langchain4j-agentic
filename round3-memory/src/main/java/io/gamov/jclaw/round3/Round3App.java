@@ -9,7 +9,6 @@ import io.gamov.jclaw.tools.ReadTools;
 import io.gamov.jclaw.tools.SqliteChatMemoryStore;
 import io.gamov.jclaw.tools.SqlitePriorExcuseMemory;
 import io.gamov.jclaw.tools.TuiTraceListener;
-import io.gamov.jclaw.tools.UserTools;
 import io.gamov.jclaw.tools.WriteTools;
 import io.gamov.jclaw.tui.JclawUi;
 import io.gamov.jclaw.tui.UiFactory;
@@ -38,7 +37,8 @@ public final class Round3App {
         McpBackends mcp = new McpBackends();
         Path memoryFile = Path.of(MEMORY);
 
-        UserTools userTools = new UserTools(ui, "@viktor");
+        // No UserTools in Round 3: it runs autonomously (sees memory, picks a fresh excuse, sends).
+        // Human-in-the-loop (👍/👎) debuts in Round 4's verify phase.
         ReadTools readTools = new ReadTools(mcp, new SqlitePriorExcuseMemory(memoryFile)); // memory installed
         WriteTools writeTools = new WriteTools(mcp);
 
@@ -52,7 +52,7 @@ public final class Round3App {
         JclawAgent agent = AgenticServices.agentBuilder(JclawAgent.class)
                 .chatModel(Models.chat())
                 .chatMemory(chatMemory)
-                .tools(userTools, readTools, writeTools)
+                .tools(readTools, writeTools)
                 .maxSequentialToolsInvocations(15)
                 .name("jclaw")
                 .listener(new TuiTraceListener(ui))
