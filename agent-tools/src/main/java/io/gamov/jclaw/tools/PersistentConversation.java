@@ -30,6 +30,7 @@ public final class PersistentConversation {
 
     private final String url;
     private final String conversationId;
+    private volatile int loadedTurns;
 
     public PersistentConversation(Path sqliteFile, String conversationId) {
         this.url = "jdbc:sqlite:" + sqliteFile.toAbsolutePath();
@@ -40,10 +41,17 @@ public final class PersistentConversation {
     /** A live in-memory window, preloaded with the most recent {@code maxTurns} persisted exchanges. */
     public MessageWindowChatMemory load(int maxMessages, int maxTurns) {
         MessageWindowChatMemory memory = MessageWindowChatMemory.withMaxMessages(maxMessages);
-        for (ChatMessage message : recent(maxTurns)) {
+        List<ChatMessage> history = recent(maxTurns);
+        for (ChatMessage message : history) {
             memory.add(message);
         }
+        loadedTurns = history.size() / 2;   // each turn = one user + one ai message
         return memory;
+    }
+
+    /** How many prior exchanges the last {@link #load} preloaded — for the trace pane. */
+    public int loadedTurns() {
+        return loadedTurns;
     }
 
     /** Append one exchange (user line + j-claw's reply) to the persistent history. */

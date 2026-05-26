@@ -164,6 +164,8 @@ public final class Round4App {
 
         try {
             ui.run(() -> {
+                ui.traceNote("🧠 ChatMemory: loaded " + conversation.loadedTurns()
+                        + " prior conversation turn(s) from mocks/memory.sqlite");
                 String ask = ui.askUser("What should j-claw do?");
                 if (ask == null || ask.isBlank()) {
                     ask = "Decline the JNation 2026 speaker dinner from Roberto Cortez.";
